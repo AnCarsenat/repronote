@@ -148,6 +148,18 @@ async function webmailPage(): Promise<DriverPage> {
   return page;
 }
 
+/**
+ * Closes the webmail page once the current search (if any) is done, waiting at
+ * most a few seconds. Before a visible Pronote login: with Playwright, the
+ * hidden webmail browser and a visible login window can't share the profile.
+ */
+export async function closeWebmailWhenIdle(maxWaitMs = 5_000): Promise<void> {
+  if (!held) return;
+  const closed = lock.then(closeWebmail, closeWebmail);
+  lock = closed.catch(() => {});
+  await Promise.race([closed, new Promise((r) => setTimeout(r, maxWaitMs).unref?.())]);
+}
+
 export async function closeWebmail(): Promise<void> {
   const h = held;
   held = null;

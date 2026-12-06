@@ -194,19 +194,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: install-linux.sh
-          sparse-checkout-cone-mode: false
+          fetch-depth: 0 # release notes fall back to the commits since the last tag
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
+      # Notes from CHANGELOG.md: the app shows them in its « Nouvelle version » window.
+      - name: Release notes
+        run: node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/notes.md"
       - uses: softprops/action-gh-release@v2
         with:
           fail_on_unmatched_files: true
           files: |
             artifacts/*
             install-linux.sh
-          generate_release_notes: true
+          body_path: ${{ runner.temp }}/notes.md
 
   # Push to dev: replace the rolling "dev" pre-release (tag "dev" moved to this commit).
   release-dev:
@@ -217,6 +219,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # release notes fall back to the commits since the last tag
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -230,4 +234,4 @@ jobs:
           git push origin :refs/tags/dev || true
           gh release create dev artifacts/* install-linux.sh \
             --prerelease --target "$GITHUB_SHA" --title "Dev $VERSION" \
-            --notes "Version de développement $VERSION (branche dev, commit ${GITHUB_SHA::7}), reconstruite à chaque modification. Peut être instable : la version stable est la dernière release normale."
+            --notes-file <(node scripts/release-notes.mjs "$VERSION" dev)

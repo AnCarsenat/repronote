@@ -125,6 +125,7 @@ Write throwaway test scripts in a scratch folder, not in the repo.
 | Notifications | `src/notify/notifications.ts`, `web/views/settings.js` (Notifications) |
 | Login problems | `src/core/browser-session.ts`, `*-driver.ts`, `session-cookies.ts`; `REPRONOTE_DEBUG=1` prints login steps |
 | Updates, versions | `src/core/updates.ts` (check, download, digest), installers `src/core/server-update.ts`, `src/electron/update.ts`, `android/…/Updater.java`; `src/core/version.ts`, `scripts/ci-version.mjs`, `web/updates.js` |
+| What's new (shown in the app's « Nouvelle version » window) | `CHANGELOG.md` (French, one `## X.Y.Z` section per version: add a line when a change matters to students), `scripts/release-notes.mjs` |
 | CI, releases, pages | `.github/workflows/`, `docs/releases.md`, `site/index.html` |
 
 ## Writing style

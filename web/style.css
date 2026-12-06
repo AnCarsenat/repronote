@@ -1172,3 +1172,19 @@ button.seg:focus-visible, a.seg:focus-visible { outline: 2px solid var(--accent)
 .email-results li { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
 .email-results li.best { border-color: var(--accent); background: var(--accent-soft, transparent); }
 .email-results a { overflow-wrap: anywhere; }
+
+/* ---- « Nouvelle version » window (web/updates.js) ---- */
+.update-window { display: grid; gap: 12px; }
+.update-window > p { margin: 0; }
+.update-changes { max-height: min(50vh, 420px); overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; padding: 4px 14px 10px; background: var(--bg); }
+.update-changes section + section { border-top: 1px solid var(--border); margin-top: 6px; }
+.update-changes h3 { font-size: 1rem; margin: 12px 0 4px; }
+.update-changes h4 { font-size: 0.9rem; margin: 10px 0 4px; color: var(--accent); }
+.update-changes p, .update-changes ul { margin: 4px 0; }
+.update-changes ul { padding-left: 1.2em; }
+.update-changes li { margin: 3px 0; }
+.update-changes code { font-size: 0.85em; background: var(--card); padding: 1px 4px; border-radius: 4px; }
+.update-window .update-how { margin-top: 0; }
+.big-btn, a.button.big-btn { display: block; width: 100%; padding: 12px 16px; font-size: 1.05rem; font-weight: 650; text-align: center; border-radius: 10px; box-sizing: border-box; }
+.update-window .copy-row .big-btn { flex: 1 1 200px; }
+.update-window .copy-row pre { flex: 1 1 100%; margin: 0; }

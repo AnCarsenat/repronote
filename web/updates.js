@@ -1,6 +1,7 @@
-// Update notice (banner) and the "Mises à jour" settings block.
+// Update notice (banner), the « Nouvelle version » window and the "Mises à jour" settings block.
 import { h, formatAgo } from "./lib.js";
 import { store, checkUpdates, saveUpdateSettings, installUpdate, refresh } from "./state.js";
+import { openModal } from "./components.js";
 
 const DISMISS = "repronote:update-dismissed";
 const dismissed = () => {
@@ -15,7 +16,7 @@ const HOW = {
   android: "Téléchargez l'APK puis ouvrez-le : il s'installe par-dessus l'ancienne version, vos données restent.",
   "desktop-windows": "Téléchargez l'installateur et lancez-le : il remplace l'ancienne version, vos données restent.",
   "desktop-mac": "Téléchargez le .dmg, ouvrez-le et glissez repronote dans Applications pour remplacer l'ancienne version : vos données restent.",
-  "desktop-appimage": "Téléchargez la nouvelle AppImage et remplacez l'ancienne (ou relancez la commande d'installation Linux).",
+  "desktop-appimage": "Lancez cette commande dans un terminal : elle installe la nouvelle version dans un dossier à vous, et les mises à jour suivantes se feront toutes seules.",
   "desktop-deb": "Téléchargez le paquet .deb et installez-le par-dessus l'ancien.",
   "desktop-linux": "Téléchargez l'archive et remplacez l'ancien dossier.",
   "server-installed": "Lancez cette commande dans un terminal (ou « repronote-server --update ») :",
@@ -46,6 +47,138 @@ async function startInstall(rerender) {
     installError = "Serveur local injoignable.";
   }
   rerender?.();
+  fillUpdateWindow();
+}
+
+// ---- The « Nouvelle version » window ----
+//
+// Opens by itself once per new version (then from the banner's « Nouveautés »):
+// what changed since the installed version, and one big button to update.
+// The window lives outside the re-rendered page; its content is refreshed in
+// place while the update downloads and installs.
+
+const SEEN = "repronote:update-window-seen";
+let windowBody = null;
+
+function updateWindow(u) {
+  if (windowBody?.isConnected) return fillUpdateWindow();
+  let seen = null;
+  try {
+    seen = localStorage.getItem(SEEN);
+  } catch {}
+  if (seen === u.latest || busy(u)) return;
+  openUpdateWindow();
+}
+
+export function openUpdateWindow() {
+  const u = store.state?.update;
+  if (!u?.latest) return;
+  try {
+    localStorage.setItem(SEEN, u.latest);
+  } catch {}
+  if (windowBody?.isConnected) return;
+  windowBody = h("div", { class: "update-window" });
+  const close = openModal(`repronote ${u.latest} est disponible`, windowBody);
+  windowBody.closeWindow = close;
+  fillUpdateWindow();
+}
+
+function fillUpdateWindow() {
+  const u = store.state?.update;
+  if (!windowBody?.isConnected || !u?.latest) return;
+  const close = () => windowBody.closeWindow?.();
+  const canInstall = !u.autoUnsupported && u.asset;
+  const doing = installText(u);
+  let action;
+  if (canInstall) {
+    action = h("button", { type: "button", class: "big-btn", id: "update-now", disabled: busy(u), onclick: () => startInstall() },
+      busy(u) ? "Mise à jour en cours…" : u.install?.state === "error" ? "Réessayer la mise à jour" : "Mettre à jour maintenant");
+  } else if (u.command) {
+    action = h("div", { class: "update-how" },
+      h("p", {}, HOW[u.platform] ?? HOW["server-installed"]),
+      h("div", { class: "copy-row" }, h("pre", { class: "update-cmd" }, u.command),
+        h("button", { type: "button", class: "big-btn", onclick: async (e) => {
+          try {
+            await navigator.clipboard.writeText(u.command);
+            e.target.textContent = "Commande copiée ✓";
+          } catch {
+            e.target.textContent = "Copie impossible";
+          }
+        } }, "Copier la commande")));
+  } else if (u.url) {
+    action = h("div", { class: "update-how" },
+      h("p", {}, HOW[u.platform] ?? HOW.server),
+      h("a", { class: "button big-btn", href: u.url, target: "_blank", rel: "noreferrer" }, `Télécharger repronote ${u.latest}`));
+  } else {
+    action = h("p", {}, HOW[u.platform] ?? HOW.server);
+  }
+  const changes = u.changes?.length ? u.changes : u.notes ? [{ version: u.latest, notes: u.notes, date: u.publishedAt }] : [];
+  windowBody.replaceChildren(...[
+    h("p", { class: "set-hint" }, `Vous avez la version ${u.current}. Vos données sont conservées pendant la mise à jour.`),
+    h("div", { class: "update-changes", tabindex: "0", "aria-label": "Ce qui change" },
+      changes.length
+        ? changes.map((c) => h("section", {},
+            h("h3", {}, `Version ${c.version}`, c.date ? h("span", { class: "set-hint" }, ` · ${new Date(c.date).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}`) : null),
+            renderNotes(c.notes)))
+        : h("p", { class: "set-hint" }, "Pas de détails pour cette version.")),
+    doing ? h("p", { class: u.install?.state === "error" ? "error-text" : "good-text", role: "status" }, doing) : null,
+    installError ? h("p", { class: "error-text small", role: "status" }, installError) : null,
+    action,
+    h("div", { class: "modal-foot" },
+      u.page ? h("a", { class: "button secondary small-btn", href: u.page, target: "_blank", rel: "noreferrer" }, "Voir sur GitHub ↗") : h("span"),
+      h("button", { type: "button", class: "secondary small-btn", onclick: close }, busy(u) ? "Fermer" : "Plus tard")),
+  ].filter(Boolean)); // replaceChildren would print null as text
+}
+
+/**
+ * Release notes (Markdown from GitHub) as DOM nodes, never as HTML: titles,
+ * lists, paragraphs, **bold**, `code` and https links.
+ */
+function renderNotes(md) {
+  const out = [];
+  let list = null;
+  let para = [];
+  const flush = () => {
+    if (para.length) out.push(h("p", {}, inline(para.join(" "))));
+    para = [];
+  };
+  for (const raw of String(md ?? "").replace(/\r/g, "").split("\n")) {
+    const line = raw.trim();
+    const title = /^#{1,6}\s+(.*)$/.exec(line);
+    const item = /^[-*+]\s+(.*)$/.exec(line);
+    if (item) {
+      flush();
+      if (!list) out.push((list = h("ul", {})));
+      list.append(h("li", {}, inline(item[1])));
+      continue;
+    }
+    list = null;
+    if (!line) flush();
+    else if (title) {
+      flush();
+      out.push(h("h4", {}, inline(title[1])));
+    } else para.push(line);
+  }
+  flush();
+  return h("div", { class: "notes" }, out);
+}
+
+function inline(text) {
+  const parts = [];
+  const re = /\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\((https:\/\/[^)\s]+)\)|(https:\/\/[^\s)]+)/g;
+  let at = 0;
+  for (let m; (m = re.exec(text)); ) {
+    if (m.index > at) parts.push(text.slice(at, m.index));
+    if (m[1]) parts.push(h("strong", {}, m[1]));
+    else if (m[2]) parts.push(h("code", {}, m[2]));
+    else {
+      const url = m[4] ?? m[5];
+      parts.push(h("a", { href: url, target: "_blank", rel: "noreferrer" }, m[3] ?? url.replace(/^https:\/\/(www\.)?/, "")));
+    }
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) parts.push(text.slice(at));
+  return parts;
 }
 
 // While an update installs, refresh often; once the server runs the new
@@ -70,6 +203,7 @@ export function updateBanner() {
   const u = store.state?.update;
   watchUpdate();
   if (!u?.newer || !u.latest) return null;
+  updateWindow(u);
   const doing = installText(u);
   if (busy(u)) return [h("span", {}, doing)];
   if (dismissed() === u.latest) return null;
@@ -79,8 +213,10 @@ export function updateBanner() {
     h("span", { class: "banner-actions" },
       canInstall
         ? h("button", { type: "button", class: "small-btn", onclick: () => startInstall() }, "Installer")
+        // A command to run (Linux): shown with a copy button in Réglages → À propos.
+        : u.command ? h("a", { class: "button small-btn", href: "#/settings", onclick: () => (openAbout = true) }, "Mettre à jour")
         : u.url ? h("a", { class: "button small-btn", href: u.url, target: "_blank", rel: "noreferrer" }, "Télécharger") : null,
-      h("a", { class: "button secondary small-btn", href: "#/settings", onclick: () => (openAbout = true) }, "Détails"),
+      h("button", { type: "button", class: "secondary small-btn", onclick: () => openUpdateWindow() }, "Nouveautés"),
       h("button", { type: "button", class: "secondary small-btn", onclick: (e) => {
         try {
           localStorage.setItem(DISMISS, u.latest);
@@ -160,7 +296,17 @@ export function updateSettingsBlock(row, toggle, rerender) {
                 h("button", { type: "button", class: "small-btn", disabled: busy(u), onclick: () => startInstall(rerender) },
                   busy(u) ? "Installation…" : `Installer ${u.latest} maintenant`))
             : h("p", {}, HOW[u.platform] ?? HOW.server),
-          u.autoUnsupported && u.command ? h("pre", { class: "update-cmd" }, u.command) : null,
+          u.autoUnsupported && u.command
+            ? h("div", { class: "copy-row" }, h("pre", { class: "update-cmd" }, u.command),
+                h("button", { type: "button", class: "secondary small-btn", onclick: async (e) => {
+                  try {
+                    await navigator.clipboard.writeText(u.command);
+                    e.target.textContent = "Copié ✓";
+                  } catch {
+                    e.target.textContent = "Copie impossible";
+                  }
+                } }, "Copier"))
+            : null,
           h("div", { class: "sh-actions" },
             u.url ? h("a", { class: "button secondary small-btn", href: u.url, target: "_blank", rel: "noreferrer" }, "Télécharger le fichier") : null,
             u.page ? h("a", { class: "button secondary small-btn", href: u.page, target: "_blank", rel: "noreferrer" }, "Notes de version ↗") : null),

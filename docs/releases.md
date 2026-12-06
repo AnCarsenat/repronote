@@ -22,15 +22,15 @@ Feature branches start from `dev` and are merged back into `dev`. Never commit r
 
 ## Releasing a stable version
 
-1. On `dev`: make sure the last `dev` build is green and tried (the dev pre-release). Update `README.md`/`site/` for the new features.
+1. On `dev`: make sure the last `dev` build is green and tried (the dev pre-release). Update `README.md`/`site/` for the new features, and the version's section in `CHANGELOG.md` (French, for students: the app shows it in its « Nouvelle version » window).
 2. Merge `dev` into `main` (PR `dev` → `main`, merge commit).
 3. On `main`: set `package.json` to the version (`npm version 0.4.0 --no-git-tag-version`), commit `chore: v0.4.0`, tag `git tag -a v0.4.0 -m "v0.4.0"`, push `main` and the tag.
-4. CI builds and publishes the release (all files + `install-linux.sh`, generated notes). Check it has every asset.
+4. CI builds and publishes the release (all files + `install-linux.sh`, notes from `scripts/release-notes.mjs`: the `CHANGELOG.md` section, or the feat/fix commits since the last tag if there is none). Check it has every asset.
 5. On `dev`: merge `main` back, then bump `package.json` to the next version (`0.5.0`) so dev builds sort after the release.
 
 ## The dev pre-release
 
-Job `release-dev` in `.github/workflows/build.yml`: after a successful build of a push to `dev`, it deletes the previous `dev` release and tag and creates a new pre-release named `Dev <version>` with all files and `install-linux.sh`, at that commit. Pre-releases never become GitHub's "latest", so stable links (`/releases/latest`) are not affected.
+Job `release-dev` in `.github/workflows/build.yml`: after a successful build of a push to `dev`, it deletes the previous `dev` release and tag and creates a new pre-release named `Dev <version>` with all files and `install-linux.sh`, at that commit. Its notes are the `CHANGELOG.md` section of the coming version (`scripts/release-notes.mjs <version> dev`). Pre-releases never become GitHub's "latest", so stable links (`/releases/latest`) are not affected.
 
 ## Download pages (GitHub Pages)
 

@@ -1,5 +1,5 @@
 import { createCipheriv, createHash } from "node:crypto";
-import type { SessionHandle } from "@blockshub/pawnote-lts";
+import { SessionExpiredError, type SessionHandle } from "@blockshub/pawnote-lts";
 
 /**
  * Calls a Pronote function pawnote doesn't wrap (e.g. "Casier" for documents),
@@ -36,7 +36,16 @@ export async function rawRequest(
       info.order++;
     }
 
-    const body = JSON.parse(await res.text());
+    const text = await res.text();
+    // Same test as pawnote: a dead session gets an HTML page, not JSON. As a
+    // SessionExpiredError the caller logs in again instead of failing.
+    if (text.includes("La page a expir")) throw new SessionExpiredError();
+    let body: any;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw new Error(`${name}: unexpected answer from Pronote (HTTP ${res.status})`);
+    }
     if (body.Erreur) throw new Error(`${name}: ${body.Erreur.Titre ?? JSON.stringify(body.Erreur)}`);
     // Pronote also reports refused requests here, with an empty answer.
     const sig = body.dataSec?.Signature;
