@@ -4,6 +4,7 @@ import * as pronote from "@blockshub/pawnote-lts";
 import { BROWSER_PROFILE_DIR } from "./config.ts";
 import { decodeInstanceParameters } from "./instance-parameters.ts";
 import { decodeUserParameters } from "./user-parameters.ts";
+import { closeWebmailWhenIdle } from "./webmail.ts";
 
 /**
  * Logs in through a real browser and hands the live Pronote session to pawnote.
@@ -67,18 +68,32 @@ export async function openBrowserSession(options: Options): Promise<pronote.Sess
   const base = pronote.cleanURL(options.url);
   const kind = options.kind ?? pronote.AccountKind.STUDENT;
   const driver = await getBrowserDriver();
+  // A visible window can't share the hidden browser the e-mail search keeps (Playwright).
+  if (options.interactive) await closeWebmailWhenIdle();
 
   // The school server sometimes drops a script download; Pronote's page
   // then logs itself out ("Échec lors du chargement de la page"). Retry.
   for (let attempt = 1; ; attempt++) {
     const page = await driver.openPage({ interactive: options.interactive, profileDir: BROWSER_PROFILE_DIR });
+    let taken: { session: pronote.SessionHandle; trace: string[] };
     try {
-      return await attemptSession(page, base, kind, options.interactive);
+      taken = await attemptSession(page, base, kind, options.interactive);
     } catch (err) {
       if (!(err instanceof PageStartFailed) || attempt >= MAX_ATTEMPTS) throw err;
       console.error(`Pronote page failed to start (attempt ${attempt}/${MAX_ATTEMPTS}), retrying...`);
+      continue;
     } finally {
       await page.close().catch(() => {});
+    }
+    // Check the session we took over with one request, now that the page is
+    // closed: if Pronote already dropped it, log in again here instead of
+    // failing the caller's first request with "session expired".
+    try {
+      await pronote.presence(taken.session);
+      return taken.session;
+    } catch (err) {
+      if (!(err instanceof pronote.SessionExpiredError) || attempt >= MAX_ATTEMPTS) throw err;
+      console.error(`[login] Pronote refused the new session (attempt ${attempt}/${MAX_ATTEMPTS}), retrying. Pronote traffic: ${taken.trace.join(" | ")}`);
     }
   }
 }
@@ -95,7 +110,7 @@ async function attemptSession(
   base: string,
   kind: pronote.AccountKind,
   interactive: boolean,
-): Promise<pronote.SessionHandle> {
+): Promise<{ session: pronote.SessionHandle; trace: string[] }> {
   const captured = watchPronoteTraffic(page);
   const step = (msg: string) => process.env.REPRONOTE_DEBUG && console.log(`[login] ${msg}`);
   step("page opened");
@@ -120,6 +135,9 @@ async function attemptSession(
     console.error(`[news] ${err instanceof Error ? err.message : err}`);
   }
 
+  // A request the page sent on its own (polling) and not yet answered would
+  // leave its request counter one step ahead of what Pronote expects from us.
+  await waitForIdle(captured);
   const frozen = await freezeWithRetry(page).catch(async (err) => {
     await page.screenshot(`${BROWSER_PROFILE_DIR}/../last-error.png`).catch(() => {});
     const message = `${err instanceof Error ? err.message : err}\nPronote traffic: ${captured.trace.join(" | ")}`;
@@ -129,7 +147,15 @@ async function attemptSession(
   if (!captured.instanceParameters) throw new Error("Did not capture FonctionParametres.");
   if (!captured.userParameters) throw new Error("Did not capture ParametresUtilisateur.");
 
-  return toPawnoteSession(base, kind, captured, frozen);
+  return { session: await toPawnoteSession(base, kind, captured, frozen), trace: captured.trace };
+}
+
+/** Waits (up to 10 s) until the page has no Pronote request in flight. */
+async function waitForIdle(captured: Captured): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline && (captured.pending > 0 || Date.now() - captured.lastActivity < 500)) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
 }
 
 function watchPronoteTraffic(page: DriverPage): Captured {

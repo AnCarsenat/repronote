@@ -65,6 +65,10 @@ const WEB_DIR = fileURLToPath(new URL("../web/", import.meta.url));
 
 const CORE_KINDS = ["user", "homework", "timetable", "grades", "pending"];
 
+// A long-running local server: a stray rejected promise (a library timer, a
+// late network error) must be logged, not stop the server for good.
+process.on("unhandledRejection", (err) => console.error(`[unhandled] ${err instanceof Error ? err.stack : err}`));
+
 const store = await Store.open();
 let pronoteURL: string | null = (await loadConfig())?.url ?? null;
 // News texts already stored don't need to be fetched again at login.
@@ -77,6 +81,8 @@ function classify(err: unknown): SyncStatus {
   const message = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   const offline = /ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ECONNRESET|fetch failed|ERR_NETWORK/i;
   if (err instanceof InteractiveLoginRequired) return { at: Date.now(), ok: false, errorKind: "login", message };
+  // Still expired after logging in again in the background: the UI offers « Se reconnecter ».
+  if (err instanceof pronote.SessionExpiredError) return { at: Date.now(), ok: false, errorKind: "login", message };
   if (offline.test(message)) return { at: Date.now(), ok: false, errorKind: "offline", message };
   return { at: Date.now(), ok: false, errorKind: "error", message };
 }

@@ -6,11 +6,18 @@ import { closeSession, getSession, interactiveLogin } from "./auth.ts";
  * homework...) are instant instead of opening a browser each time.
  * Presence pings keep it alive; if Pronote drops it anyway, the next
  * call opens a new one and retries once.
+ *
+ * The pings are ours, not pawnote's startPresenceInterval: its timer doesn't
+ * catch errors, so a ping failing after sleep or a network change was an
+ * unhandled rejection, which stops Node (the server died, without logging out).
  */
+const PRESENCE_MS = 2 * 60_000;
+
 export class LiveSession {
   private session: pronote.SessionHandle | null = null;
   private opening: Promise<pronote.SessionHandle> | null = null;
   private lock: Promise<unknown> = Promise.resolve();
+  private presence: ReturnType<typeof setInterval> | null = null;
 
   /** Runs `fn` with a working session, one call at a time. */
   use<T>(fn: (session: pronote.SessionHandle) => Promise<T>, { interactive = false, url }: { interactive?: boolean; url?: string } = {}): Promise<T> {
@@ -54,10 +61,9 @@ export class LiveSession {
   async reset(): Promise<void> {
     const old = this.session;
     this.session = null;
-    if (old) {
-      pronote.clearPresenceInterval(old);
-      await closeSession(old);
-    }
+    if (this.presence) clearInterval(this.presence);
+    this.presence = null;
+    if (old) await closeSession(old);
   }
 
   private async get(interactive: boolean, url?: string): Promise<pronote.SessionHandle> {
@@ -66,9 +72,23 @@ export class LiveSession {
       () => (this.opening = null),
     );
     const session = await this.opening;
-    pronote.startPresenceInterval(session);
     this.session = session;
+    this.startPresence(session);
     return session;
+  }
+
+  private startPresence(session: pronote.SessionHandle): void {
+    if (this.presence) clearInterval(this.presence);
+    this.presence = setInterval(() => {
+      pronote.presence(session).catch((err) => {
+        // Dead: forget it (the next call logs in again). Network errors: keep it, the next ping may work.
+        if (isSessionError(err) && this.session === session) {
+          console.log("[session] Pronote ended the session; the next request will log in again");
+          void this.reset().catch(() => {});
+        }
+      });
+    }, PRESENCE_MS);
+    this.presence.unref?.();
   }
 }
 
