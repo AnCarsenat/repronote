@@ -66,6 +66,8 @@ async function start() {
   }
   home = `http://127.0.0.1:${server.port}`;
   createWindow();
+  // Linux AppImage: show up in the applications menu (src/electron/app-menu.ts).
+  if (process.env.APPIMAGE) void import("./app-menu.ts").then((m) => m.addAppImageToMenu());
 }
 
 function createWindow() {

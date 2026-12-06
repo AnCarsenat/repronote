@@ -56,6 +56,7 @@
     "files": [
       "dist/electron-main.mjs",
       "web/**/*",
+      "build/icon.png",
       "package.json",
       "!node_modules/**"
     ],

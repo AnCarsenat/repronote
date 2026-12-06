@@ -43,6 +43,8 @@ export type UpdateInfo = {
   asset?: UpdateAsset;
   page?: string; // the release page
   notes?: string;
+  /** Notes of every version between the installed one and `latest`, newest first. */
+  changes?: Array<{ version: string; notes: string; date?: string }>;
   publishedAt?: string;
   command?: string; // Linux server installed with install-linux.sh
   /** Why this copy can't update itself (then the UI shows the manual way). */
@@ -106,6 +108,19 @@ function assetFor(assets: any[]): UpdateAsset | undefined {
 }
 
 /** The release's version: the rolling "dev" release names it in its title ("Dev 0.4.0-dev.12"). */
+/**
+ * What changed since the installed version: the notes of the target release
+ * and of every stable release skipped on the way (0.4 -> 0.6 shows 0.6 and 0.5).
+ */
+function changesSince(releases: any[], target: any): UpdateInfo["changes"] {
+  const latest = versionOf(target);
+  return releases
+    .filter((r) => !r.draft && (r === target || (!r.prerelease && isNewer(versionOf(r), VERSION) && !isNewer(versionOf(r), latest))))
+    .map((r) => ({ version: versionOf(r), notes: String(r.body ?? "").slice(0, 6000), date: r.published_at }))
+    .sort((a, b) => (isNewer(a.version, b.version) ? -1 : 1))
+    .slice(0, 10);
+}
+
 const versionOf = (release: any): string =>
   /\d+\.\d+\.\d+(?:-dev\.\d+)?/.exec(`${release.name ?? ""} ${release.tag_name}`)?.[0] ?? release.tag_name;
 
@@ -168,6 +183,7 @@ export async function checkForUpdates(store: Store, { force = false } = {}): Pro
         url: asset?.url,
         page: release.html_url,
         notes: String(release.body ?? "").slice(0, 3000),
+        changes: changesSince(releases, release),
         publishedAt: release.published_at,
         command: installCommand(release.prerelease),
       });
