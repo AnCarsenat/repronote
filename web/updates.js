@@ -70,6 +70,46 @@ function updateWindow(u) {
   openUpdateWindow();
 }
 
+// ---- Right after an update: « repronote X est installé » ----
+//
+// With automatic install on (the default) the update installs and restarts at
+// once, so the window above never shows. The first time the page runs a new
+// version, show that version's notes instead (once; never on a first install).
+
+const LAST_VERSION = "repronote:last-version";
+let installedShown = false;
+
+/** `pending`: a newer version is out; its own window wins, just remember the version running now. */
+function installedWindow(pending) {
+  const st = store.state;
+  const current = st?.version?.current;
+  if (installedShown || !current || windowBody?.isConnected) return;
+  let last = null;
+  try {
+    last = localStorage.getItem(LAST_VERSION);
+    // First run (nothing to announce) or an update still to install: remember this version.
+    if (!last || pending) localStorage.setItem(LAST_VERSION, current);
+  } catch {
+    return;
+  }
+  if (!last || last === current || pending) return;
+  // The notes come with the update check; wait for them (next render) if not there yet.
+  const notes = st.update?.changes?.find((c) => c.version === current);
+  if (!notes) return;
+  installedShown = true;
+  try {
+    localStorage.setItem(LAST_VERSION, current);
+  } catch {}
+  windowBody = h("div", { class: "update-window" });
+  const close = openModal(`repronote ${current} est installé`, windowBody);
+  windowBody.replaceChildren(
+    h("p", { class: "good-text" }, `Mise à jour terminée (vous aviez la version ${last}). Vos données sont conservées.`),
+    h("div", { class: "update-changes", tabindex: "0", "aria-label": "Ce qui change" },
+      h("section", {}, h("h3", {}, `Nouveautés de la version ${current}`), renderNotes(notes.notes))),
+    h("button", { type: "button", class: "big-btn", onclick: close }, "C'est parti"),
+  );
+}
+
 export function openUpdateWindow() {
   const u = store.state?.update;
   if (!u?.latest) return;
@@ -190,6 +230,10 @@ export function watchUpdate() {
   const v = loadedVersion();
   if (v && !firstVersion) firstVersion = v;
   if (v && firstVersion && v !== firstVersion) location.reload();
+  // The window opens whatever the banner shows (a sync error must not hide it).
+  const u = store.state?.update;
+  installedWindow(Boolean(u?.newer && u.latest));
+  if (u?.newer && u.latest) updateWindow(u);
   if (busy(store.state?.update) && !polling) {
     polling = setTimeout(async () => {
       polling = null;
@@ -203,7 +247,6 @@ export function updateBanner() {
   const u = store.state?.update;
   watchUpdate();
   if (!u?.newer || !u.latest) return null;
-  updateWindow(u);
   const doing = installText(u);
   if (busy(u)) return [h("span", {}, doing)];
   if (dismissed() === u.latest) return null;

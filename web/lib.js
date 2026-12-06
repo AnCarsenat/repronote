@@ -123,8 +123,14 @@ export function subjectColor(c) {
 // ---- Grades ----
 
 // GradeValue.kind 0 = a real number; the other kinds are statuses.
+const GRADE_KIND_NUMBER = 0;
 const GRADE_STATUS = { 1: "Abs.", 2: "Disp.", 3: "N.Not.", 4: "Inapte", 5: "N.Rendu", 6: "Abs. 0", 7: "N.Rendu 0", 8: "Félic." };
-export const isNumber = (v) => v && v.kind === 0 && Number.isFinite(v.points);
+export const isNumber = (v) => v && v.kind === GRADE_KIND_NUMBER && Number.isFinite(v.points);
+
+// ---- Files ----
+
+/** Pronote's kinds of attachments and documents: a web link, or a file to download. */
+export const FILE_KIND = { LINK: 0, FILE: 1 };
 export const gradeText = (v) => (!v ? "–" : isNumber(v) ? fmtNum(v.points) : GRADE_STATUS[v.kind] ?? "?");
 export const fmtNum = (n, digits = 2) =>
   Number.isFinite(n) ? n.toLocaleString("fr-FR", { maximumFractionDigits: digits }) : "–";

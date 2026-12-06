@@ -21,6 +21,11 @@ repronote is an alternative Pronote frontend: a local Node server that logs in t
    - No framework, no build step for the UI, few dependencies.
    - Every module starts with a comment saying what it is for. Comments explain *why*.
    - UI text is French; code, comments and docs for maintainers are English (user docs are French).
+   - Readable over clever (contributors asked for it, issue #15):
+     - Split a view's `render()` into one function per card/section (`personalInfoCard()`, `lockerCard()`…); `render()` just lists them. See `web/views/account.js`.
+     - Name magic numbers and strings: `FILE_KIND.LINK`, not `kind === 0`.
+     - No nested ternaries: use an `if`/`return` helper (e.g. `contactEmail()` in `account.js`). One level of `a ? b : null` is fine.
+   - **Keep useful comments** (issue #19): never delete a comment that states an assumption, a reason or a Pronote quirk, even when tidying code. Remove a comment only when it is wrong or just repeats the code.
 5. **Verify what you change, in the real UI** (see "Checks"), and say plainly what was and wasn't tested.
 
 ## Commands
