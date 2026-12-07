@@ -29,6 +29,13 @@ jobs:
       - run: npm run typecheck
       - name: Check web modules
         run: find web -name '*.js' -print0 | xargs -0 -n1 node --check
+      # The Android app runs Node 18, where a startup error just kills the app silently.
+      - run: node scripts/node18-check.mjs build
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 18
+      - name: Server starts on Node 18
+        run: node scripts/node18-check.mjs run
 
   server:
     needs: check
