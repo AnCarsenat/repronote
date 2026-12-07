@@ -27,9 +27,9 @@ const { setUpdateInstaller } = await import("../core/updates.ts");
 const { desktopInstaller } = await import("./update.ts");
 setUpdateInstaller(desktopInstaller);
 
-// « Démarrer avec la session » (Réglages): login item / ~/.config/autostart.
+// « Lancement automatique » (Réglages → Démarrage): login item / ~/.config/autostart.
 const { setAutostart } = await import("../core/autostart.ts");
-const { desktopAutostart } = await import("./autostart.ts");
+const { desktopAutostart, startedMinimized } = await import("./autostart.ts");
 const startup = desktopAutostart();
 setAutostart(startup);
 
@@ -72,10 +72,12 @@ async function start() {
   }
   home = `http://127.0.0.1:${server.port}`;
   createWindow();
+  // Started at login with « fenêtre réduite »: stay in the taskbar/dock, don't jump in front.
+  if (startedMinimized()) win?.minimize();
   // Linux AppImage: show up in the applications menu (src/electron/app-menu.ts).
   if (process.env.APPIMAGE) void import("./app-menu.ts").then((m) => m.addAppImageToMenu());
   // The AppImage may have moved since autostart was turned on: point it at this copy.
-  if (process.env.APPIMAGE && startup?.enabled()) void startup.set(true).catch(() => {});
+  if (process.env.APPIMAGE && startup?.mode() === "login") void startup.set("login").catch(() => {});
 }
 
 function createWindow() {

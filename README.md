@@ -221,7 +221,7 @@ Le serveur local expose une API JSON. `GET /api` en donne la liste.
 | POST | `/api/download` | Transforme un contenu généré en téléchargement (`GET /api/download/:id`, 10 min) — utilisé là où les téléchargements `blob:` ne marchent pas (Android) |
 | POST | `/api/update/check` | Vérifier maintenant s'il existe une nouvelle version |
 | PUT | `/api/update/settings` | `{ "enabled": true, "channel": "stable" \| "dev" }` |
-| PUT | `/api/autostart` | `{ "enabled": true }`: start repronote with the session (desktop app, Linux server) |
+| PUT | `/api/autostart` | `{ "mode": "off" \| "login" \| "boot", "minimized": false }` : lancement automatique à l'ouverture de session (application de bureau, serveur Linux) ou au démarrage de l'ordinateur (serveur Linux) |
 
 Exemple :
 

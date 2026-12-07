@@ -1209,3 +1209,28 @@ button.seg:focus-visible, a.seg:focus-visible { outline: 2px solid var(--accent)
 .embed-foot { margin: 6px 0 0; }
 /* Frames waiting to move into the rebuilt view (app.js): off screen, still loaded. */
 .keep-parking { position: fixed; left: -10000px; top: 0; width: 1px; height: 1px; overflow: hidden; }
+
+/* ---- Widget « Menu de la cantine » ---- */
+.canteen .day-nav { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+.canteen .day-nav .day { margin: 0; flex: 1; text-align: center; }
+.canteen .day-nav .icon-btn:disabled { opacity: 0.3; cursor: default; }
+.canteen-meal h3 { font-size: 0.9rem; margin: 10px 0 4px; }
+.canteen-courses { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; margin: 0; }
+.canteen-courses dt { padding-top: 2px; }
+.canteen-courses dd { margin: 0; }
+.canteen-dishes { list-style: none; margin: 0; padding: 0; }
+.canteen-dish { padding: 1px 0; }
+.canteen-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.canteen-tag { font-size: 0.7rem; padding: 0 5px; margin-left: 5px; white-space: nowrap; }
+.canteen-source { margin: 10px 0 0; }
+@media (max-width: 420px) {
+  .canteen-courses { grid-template-columns: 1fr; gap: 2px; }
+  .canteen-courses dd { margin-bottom: 6px; }
+}
+/* Automatic launch: greyed while the system applies the change. */
+.autostart-choice.busy { opacity: 0.6; pointer-events: none; }
+.autostart-choice .segmented { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .autostart-choice, .autostart-choice .segmented { width: 100%; }
+  .autostart-choice .segmented { flex-direction: column; align-items: stretch; }
+}

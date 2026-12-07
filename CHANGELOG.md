@@ -6,6 +6,13 @@ Une section par version, la plus récente en haut, écrite pour les élèves :
 ce qui change pour eux, en phrases courtes. Les titres de version
 (`## 0.6.0`) sont lus par `scripts/release-notes.mjs`.
 
+## 0.8.0
+
+### Nouveautés
+
+- Nouveau widget « Menu de la cantine » : le menu du jour (déjeuner, dîner ou les deux) avec les labels végé, bio, fait maison, et des flèches pour voir les autres jours. Fonctionne avec canthoche.fr (Cité scolaire Hoche) et les autres sites Cant'Hoche.
+- Réglages → Démarrage : le lancement automatique se choisit « à l'ouverture de session » ou « au démarrage de l'ordinateur » (serveur Linux), et l'application de bureau peut s'ouvrir avec la fenêtre réduite.
+
 ## 0.7.0
 
 ### Nouveautés

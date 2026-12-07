@@ -21,9 +21,10 @@ import workload from "./workload.js";
 import recentGrades from "./recent-grades.js";
 import note from "./note.js";
 import embed from "./embed.js";
+import canteen from "./canteen.js";
 import { installedWidgetTypes } from "../plugins/github.js";
 
-export const builtinWidgetTypes = [now, day, todo, tests, workload, recentGrades, note, embed];
+export const builtinWidgetTypes = [now, day, todo, tests, workload, recentGrades, note, embed, canteen];
 /** Built-in widgets, then the ones installed from GitHub ("gh:<id>"). */
 export const widgetTypes = () => [...builtinWidgetTypes, ...installedWidgetTypes()];
 export const widgetType = (type) => widgetTypes().find((w) => w.type === type);

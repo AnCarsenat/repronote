@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import * as pronote from "@blockshub/pawnote-lts";
 import { InteractiveLoginRequired } from "./core/auth.ts";
 import { DATA_DIR, loadConfig } from "./core/config.ts";
-import { autostart, setAutostart, systemdAutostart } from "./core/autostart.ts";
+import { AUTOSTART_MODES, autostart, setAutostart, systemdAutostart, type AutostartMode } from "./core/autostart.ts";
 import { logToFile } from "./core/log-file.ts";
 import { setKnownNews } from "./core/browser-session.ts";
 import { LiveSession } from "./core/live-session.ts";
@@ -54,7 +54,7 @@ const API_INDEX = {
     { method: "GET", path: "/api/export", description: "All data as one JSON file." },
     { method: "POST", path: "/api/update/check", description: "Check GitHub for a newer version now. Returns the result (also in /api/state under update)." },
     { method: "PUT", path: "/api/update/settings", body: "{ enabled: boolean, channel: 'stable'|'dev', auto?: boolean }", description: "Update checks, release channel, and automatic installation." },
-    { method: "PUT", path: "/api/autostart", body: "{ enabled: boolean }", description: "Start repronote when the user logs in (desktop app: login item; Linux server: systemd user service). /api/state.autostart is null where it isn't possible." },
+    { method: "PUT", path: "/api/autostart", body: "{ mode: \"off\" | \"login\" | \"boot\", minimized?: boolean }", description: "Start repronote by itself: at login (desktop app: login item; Linux server: systemd user service) or at boot (Linux server: + loginctl enable-linger). /api/state.autostart = { mode, modes, minimized, label }, or null where it isn't possible." },
     { method: "POST", path: "/api/update/install", description: "Download (checked against GitHub's SHA-256) and install the newer version found, then restart. Data is kept." },
     { method: "GET", path: "/api/documents.zip", description: "Every document (report cards, casier, homework and news attachments) in one ZIP file." },
     { method: "PUT", path: "/api/plugins/:id", body: "any JSON (max 3 MB)", description: "Data saved by a plugin (e.g. friends' timetables). Returned in /api/state under plugins." },
@@ -319,7 +319,7 @@ function autostartState() {
   const a = autostart();
   if (!a) return null;
   try {
-    return { enabled: a.enabled(), label: a.label };
+    return { mode: a.mode(), modes: a.modes, minimized: a.minimized(), label: a.label };
   } catch {
     return null;
   }
@@ -636,9 +636,12 @@ const server = createServer(async (req, res) => {
       const value = await readJson(req);
       const a = autostart();
       if (!a) return json(res, { error: "Pas disponible sur cet appareil." }, 404);
-      if (typeof value?.enabled !== "boolean") return json(res, { error: "Invalid settings" }, 400);
+      // { mode, minimized? }; { enabled } is the 0.7.0 form (on = "login").
+      const mode: AutostartMode | null = typeof value?.enabled === "boolean" ? (value.enabled ? "login" : "off") : value?.mode;
+      if (!mode || !AUTOSTART_MODES.includes(mode) || (mode !== "off" && !a.modes.includes(mode))) return json(res, { error: "Invalid settings" }, 400);
+      if (value.minimized !== undefined && typeof value.minimized !== "boolean") return json(res, { error: "Invalid settings" }, 400);
       try {
-        await a.set(value.enabled);
+        await a.set(mode, { minimized: value.minimized });
       } catch (err) {
         return json(res, { error: err instanceof Error ? err.message : String(err) }, 500);
       }
