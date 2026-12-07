@@ -21,5 +21,20 @@ setUpdateInstaller({
   },
 });
 
-const { startServer } = await import("../server.ts");
-await startServer({ port: Number(process.env.PORT ?? 4173), host: "127.0.0.1" });
+// A startup error must reach logcat: Node's output goes through a pipe that a
+// native thread copies to logcat, and if Node exits at once the app process
+// dies before the message is copied (the CI smoke test then saw nothing at all).
+// So print it, give the copy thread time, then exit.
+async function fatal(error: unknown): Promise<never> {
+  console.error("[android] startup failed:", error instanceof Error ? error.stack : error);
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  process.exit(1);
+}
+process.on("uncaughtException", (error) => void fatal(error));
+
+try {
+  const { startServer } = await import("../server.ts");
+  await startServer({ port: Number(process.env.PORT ?? 4173), host: "127.0.0.1" });
+} catch (error) {
+  await fatal(error);
+}

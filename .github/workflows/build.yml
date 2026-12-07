@@ -173,7 +173,7 @@ jobs:
             adb shell am start -W -n io.github.ancarsenat.repronote/.MainActivity
             for i in $(seq 1 60); do adb logcat -d -s repronote-node:* | grep -q "Pronote UI" && break; sleep 2; done
             adb logcat -d -s repronote-node:* repronote:*
-            adb logcat -d -s repronote-node:* | grep -q "Pronote UI" || { echo "Server did not start. App pid:"; adb shell pidof io.github.ancarsenat.repronote; adb logcat -d | grep -v glBindAttrib | tail -150; exit 1; }
+            adb logcat -d -s repronote-node:* | grep -q "Pronote UI" || { echo "Server did not start. App pid:"; adb shell pidof io.github.ancarsenat.repronote; adb logcat -d | grep -E " (DEBUG|libc|AndroidRuntime|repronote|repronote-node|ActivityManager) *:" | grep -v glBindAttrib | tail -200; exit 1; }
             sleep 5
             adb exec-out screencap -p > screen.png
             node scripts/android-login-test.mjs
