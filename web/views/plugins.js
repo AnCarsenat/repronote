@@ -14,11 +14,15 @@ const icon = (d) => {
   return svg;
 };
 
+/** #/plugins/_github, _github-widgets, _github-extensions: the GitHub page of that kind. */
+const STORE_ROUTES = { _github: "plugin", "_github-widgets": "widget", "_github-extensions": "extension" };
+const storeKind = (id) => STORE_ROUTES[id] ?? null;
+
 const routeId = () => /^#\/plugins\/([\w-]+)/.exec(location.hash)?.[1] ?? "";
 
 /** The plugin in the URL (#/plugins/<id>), if any. */
 export const currentPlugin = () =>
-  routeId() === "_github" ? { title: KINDS.plugin.title } : routeId() === "_github-widgets" ? { title: KINDS.widget.title } : findPlugin(routeId());
+  storeKind(routeId()) ? { title: KINDS[storeKind(routeId())].title } : findPlugin(routeId());
 
 const back = () => h("a", { class: "button secondary small-btn", href: "#/plugins" }, "← Plugins");
 
@@ -43,8 +47,8 @@ export default {
 
   render(data, rerender) {
     const id = routeId();
-    if (id === "_github" || id === "_github-widgets") {
-      const kind = id === "_github" ? "plugin" : "widget";
+    const kind = storeKind(id);
+    if (kind) {
       return [h("div", { class: "plugin-head" }, back(), h("h2", {}, `${KINDS[kind].title} (GitHub)`)), renderStore(kind, rerender)];
     }
     const plugin = findPlugin(id);
@@ -62,7 +66,8 @@ export default {
           h("p", { class: "muted" }, "Des outils en plus, à ouvrir quand vous en avez besoin. Tout reste sur votre appareil.")),
         h("div", { class: "sh-actions" },
           h("a", { class: "button", href: "#/plugins/_github" }, "＋ Installer un plugin (GitHub)"),
-          h("a", { class: "button secondary", href: "#/plugins/_github-widgets" }, "＋ Installer un widget (GitHub)"))),
+          h("a", { class: "button secondary", href: "#/plugins/_github-widgets" }, "＋ Installer un widget (GitHub)"),
+          h("a", { class: "button secondary", href: "#/plugins/_github-extensions" }, "＋ Extensions officielles"))),
       h("ul", { class: "plugin-grid" },
         allPlugins().map((p) =>
           h("li", {},

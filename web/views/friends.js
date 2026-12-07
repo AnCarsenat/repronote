@@ -1,0 +1,314 @@
+// « Amis »: groups of friends or of a class who share their timetable,
+// homework, tests and grades with each other, updated automatically and
+// end-to-end encrypted (src/friends/). Each group card shows what the others
+// share; what I share is chosen per group.
+import { h, emptyState, formatAgo, formatTime, relativeDay, startOfDay, sameDay, homeworkList, subjectName, fmtNum } from "../lib.js";
+import { store, friendsCall, data as currentData } from "../state.js";
+
+const KIND_LABEL = { friends: "Amis", class: "Classe" };
+const SHARE_LABELS = [
+  ["timetable", "Emploi du temps", "Vos cours des 3 prochaines semaines (matière, salle, annulations)"],
+  ["homework", "Devoirs", "Les devoirs à venir"],
+  ["tests", "Évaluations", "Les contrôles annoncés"],
+  ["grades", "Notes", "Vos moyennes et vos dernières notes : à réserver à vos amis proches"],
+];
+const TABS = [
+  ["now", "Maintenant"],
+  ["homework", "Devoirs"],
+  ["tests", "Évaluations"],
+  ["grades", "Notes"],
+];
+
+// Transient UI state (the view is rebuilt every minute).
+const ui = {
+  tab: new Map(), // group id -> tab
+  invite: new Map(), // group id -> invite code shown
+  message: null, // { kind: "ok" | "bad", text }
+  busy: false,
+  createKind: "friends",
+  createName: "",
+  joinCode: "",
+};
+
+async function act(rerender, fn, okText) {
+  ui.busy = true;
+  ui.message = null;
+  rerender();
+  try {
+    const result = await fn();
+    if (okText) ui.message = { kind: "ok", text: typeof okText === "function" ? okText(result) : okText };
+  } catch (err) {
+    ui.message = { kind: "bad", text: err.message };
+  } finally {
+    ui.busy = false;
+    rerender();
+  }
+}
+
+const lessonOf = ([start, length, subject, room, canceled, test]) => {
+  const s = new Date(start * 60_000);
+  return { start: s, end: new Date(s.getTime() + length * 60_000), subject, room, canceled: Boolean(canceled), test: Boolean(test) };
+};
+
+// ---- Top: who I am, create / join ----
+
+function introCard(f, rerender) {
+  return h("section", { class: "card friends-intro" },
+    h("h2", {}, "Amis et classe"),
+    h("p", { class: "muted" },
+      "Partagez votre emploi du temps, vos devoirs, vos évaluations ou vos notes avec un groupe d'amis ou toute votre classe. ",
+      "Tout se met à jour seul, même quand leur repronote est fermé. Les messages sont chiffrés : seuls les membres du groupe peuvent les lire."),
+    h("label", { class: "field friends-name" },
+      h("span", {}, "Votre nom pour vos groupes"),
+      h("input", { id: "friends-name", type: "text", maxlength: 40, value: f.me.customName, placeholder: f.me.name,
+        onchange: (e) => act(rerender, () => friendsCall("profile", "PUT", { name: e.target.value }), "Nom enregistré.") })),
+    messageLine(),
+  );
+}
+
+function messageLine() {
+  if (!ui.message) return null;
+  return h("p", { class: ui.message.kind === "ok" ? "set-hint" : "error-text", role: "status" }, ui.message.text);
+}
+
+function createCard(rerender) {
+  return h("section", { class: "card friends-actions" },
+    h("div", {},
+      h("h3", {}, "Créer un groupe"),
+      h("div", { class: "segmented", role: "radiogroup", "aria-label": "Type de groupe" },
+        ["friends", "class"].map((k) => h("label", { class: `seg ${ui.createKind === k ? "on" : ""}`, for: `friends-kind-${k}` },
+          h("input", { type: "radio", id: `friends-kind-${k}`, name: "friends-kind", checked: ui.createKind === k, onchange: () => ((ui.createKind = k), rerender()) }),
+          KIND_LABEL[k]))),
+      h("p", { class: "set-hint" }, ui.createKind === "class"
+        ? "Pour toute la classe : emploi du temps, devoirs et évaluations partagés par défaut."
+        : "Pour quelques amis : seul l'emploi du temps est partagé par défaut."),
+      h("div", { class: "friends-row" },
+        h("input", { id: "friends-create-name", type: "text", maxlength: 40, value: ui.createName, placeholder: ui.createKind === "class" ? "Nom de la classe" : "Nom du groupe",
+          oninput: (e) => (ui.createName = e.target.value) }),
+        h("button", { type: "button", disabled: ui.busy, onclick: () => act(rerender, async () => {
+          const r = await friendsCall("groups", "POST", { name: ui.createName, kind: ui.createKind });
+          ui.createName = "";
+          ui.invite.delete(r.id);
+          return r;
+        }, "Groupe créé. Touchez « Inviter » pour obtenir le code à envoyer.") }, "Créer"))),
+    h("div", {},
+      h("h3", {}, "Rejoindre un groupe"),
+      h("p", { class: "set-hint" }, "Collez le code d'invitation reçu (il commence par RNGRP1:)."),
+      h("div", { class: "friends-row" },
+        h("input", { id: "friends-join-code", type: "text", value: ui.joinCode, placeholder: "RNGRP1:…", autocomplete: "off", spellcheck: "false",
+          oninput: (e) => (ui.joinCode = e.target.value) }),
+        h("button", { type: "button", disabled: ui.busy, onclick: () => act(rerender, async () => {
+          const r = await friendsCall("join", "POST", { code: ui.joinCode });
+          ui.joinCode = "";
+          return r;
+        }, (r) => (r.removed ? `Vous avez été retiré(e) de « ${r.name} ».` : `Vous avez rejoint « ${r.name} ».`)) }, "Rejoindre"))),
+  );
+}
+
+// ---- One group ----
+
+function shareSettings(g, rerender) {
+  return h("details", { class: "friends-share" },
+    h("summary", {}, "Ce que je partage : ", SHARE_LABELS.filter(([k]) => g.share[k]).map(([, l]) => l.toLowerCase()).join(", ") || "rien"),
+    h("ul", { class: "list" },
+      SHARE_LABELS.map(([key, label, hint]) => {
+        const id = `friends-${g.id}-${key}`;
+        return h("li", { class: "row" },
+          h("span", {}, h("label", { for: id }, label), h("span", { class: "set-hint" }, hint)),
+          h("span", { class: "switch" },
+            h("input", { type: "checkbox", role: "switch", id, checked: g.share[key], disabled: ui.busy,
+              onchange: (e) => act(rerender, () => friendsCall(`groups/${g.id}`, "PUT", { share: { [key]: e.target.checked } }),
+                e.target.checked ? `${label} partagé avec « ${g.name} ».` : `${label} n'est plus partagé avec « ${g.name} ».`) }),
+            h("span", { class: "switch-track", "aria-hidden": "true" })));
+      })));
+}
+
+/** For each member: in class now, free until…, or done for today. */
+function nowTab(g) {
+  const now = new Date();
+  const rows = g.members.filter((m) => m.shared.timetable).map((m) => {
+    const today = m.shared.timetable.map(lessonOf).filter((l) => !l.canceled && sameDay(l.start, now)).sort((a, b) => a.start - b.start);
+    const current = today.find((l) => l.start <= now && now < l.end);
+    const next = today.find((l) => l.start > now);
+    return h("li", { class: "row" }, h("strong", {}, m.name), statusText(current, next));
+  });
+  if (!rows.length) return emptyState("Personne ne partage son emploi du temps dans ce groupe.");
+  return [
+    h("ul", { class: "list" }, rows),
+    h("p", { class: "small" }, h("a", { href: "#/plugins/edt-partage" }, "Comparer les semaines et trouver vos heures libres communes →")),
+  ];
+}
+
+function statusText(current, next) {
+  if (current) return h("span", {}, `En cours : ${current.subject}${current.room ? ` (${current.room})` : ""} · jusqu'à ${formatTime(current.end)}`);
+  if (next) return h("span", { class: "friends-free" }, `Libre jusqu'à ${formatTime(next.start)} (${next.subject})`);
+  return h("span", { class: "muted" }, "Plus de cours aujourd'hui");
+}
+
+/** Same homework shared by several people is shown once, with who shared it; the ones missing from my Pronote are flagged. */
+function homeworkTab(g) {
+  const mine = new Set(homeworkList(currentData()).map((a) => `${startOfDay(a.deadline).getTime()}|${subjectName(a.subject?.name)}`));
+  const merged = new Map();
+  for (const m of g.members) {
+    for (const a of m.shared.homework ?? []) {
+      const day = startOfDay(new Date(a.d));
+      const key = `${day.getTime()}|${a.s}|${a.t.slice(0, 80)}`;
+      if (!merged.has(key)) merged.set(key, { day, s: a.s, t: a.t, who: [], missing: !mine.has(`${day.getTime()}|${a.s}`) });
+      merged.get(key).who.push(m.name);
+    }
+  }
+  const list = [...merged.values()].filter((a) => a.day >= startOfDay(new Date())).sort((a, b) => a.day - b.day);
+  if (!list.length) return emptyState("Aucun devoir partagé à venir.");
+  return h("ul", { class: "list" }, list.map((a) => h("li", {},
+    h("div", { class: "row" }, h("strong", {}, `${relativeDay(a.day)} · ${a.s}`), a.missing ? h("span", { class: "tag warn", title: "Absent de votre Pronote : à vérifier" }, "Pas dans votre Pronote") : null),
+    h("div", { class: "friends-text" }, a.t),
+    h("div", { class: "muted small" }, `Partagé par ${a.who.join(", ")}`))));
+}
+
+function testsTab(g) {
+  const merged = new Map();
+  for (const m of g.members) {
+    for (const t of m.shared.tests ?? []) {
+      const day = startOfDay(new Date(t.d));
+      const key = `${day.getTime()}|${t.s}`;
+      if (!merged.has(key)) merged.set(key, { day, s: t.s, t: t.t, who: [] });
+      merged.get(key).who.push(m.name);
+    }
+  }
+  const list = [...merged.values()].filter((t) => t.day >= startOfDay(new Date())).sort((a, b) => a.day - b.day);
+  if (!list.length) return emptyState("Aucune évaluation partagée à venir.");
+  return h("ul", { class: "list" }, list.map((t) => h("li", {},
+    h("div", { class: "row" }, h("strong", {}, `${relativeDay(t.day)} · ${t.s}`), h("span", { class: "tag test" }, "Évaluation")),
+    t.t ? h("div", { class: "friends-text muted small" }, t.t) : null,
+    h("div", { class: "muted small" }, t.who.join(", ")))));
+}
+
+function gradesTab(g) {
+  const sharing = g.members.filter((m) => m.shared.grades);
+  if (!sharing.length) return emptyState("Personne ne partage ses notes dans ce groupe.");
+  return sharing.map((m) => h("div", { class: "friends-grades" },
+    h("h4", {}, m.name, h("span", { class: "muted small" }, m.shared.grades.period ? ` · ${m.shared.grades.period}` : "")),
+    h("ul", { class: "list" }, m.shared.grades.averages.map((a) => h("li", { class: "row" },
+      h("span", {}, a.s),
+      h("span", {}, h("strong", {}, fmtNum(a.v)), a.c != null ? h("span", { class: "muted small" }, ` · classe ${fmtNum(a.c)}`) : null)))),
+    m.shared.grades.recent.length
+      ? h("p", { class: "muted small" }, "Dernières notes : ", m.shared.grades.recent.slice(0, 6).map((r) => `${r.s} ${fmtNum(r.v)}/${fmtNum(r.o)}`).join(" · "))
+      : null));
+}
+
+const TAB_RENDER = { now: nowTab, homework: homeworkTab, tests: testsTab, grades: gradesTab };
+const TAB_DATA = { now: "timetable", homework: "homework", tests: "tests", grades: "grades" };
+
+function groupTabs(g, rerender) {
+  const available = TABS.filter(([k]) => g.members.some((m) => m.shared[TAB_DATA[k]]));
+  if (!available.length) return emptyState(g.members.length ? "Les membres ne partagent rien pour l'instant." : "Personne d'autre n'a encore rejoint ce groupe. Envoyez-leur le code d'invitation.");
+  const current = available.some(([k]) => k === ui.tab.get(g.id)) ? ui.tab.get(g.id) : available[0][0];
+  return [
+    h("div", { class: "view-toolbar friends-tabs", role: "tablist" },
+      available.map(([k, label]) => h("button", { type: "button", role: "tab", class: `chip ${k === current ? "active" : ""}`, "aria-selected": String(k === current),
+        onclick: () => (ui.tab.set(g.id, k), rerender()) }, label))),
+    h("div", { role: "tabpanel" }, TAB_RENDER[current](g)),
+  ];
+}
+
+function membersList(g, rerender) {
+  return h("details", { class: "friends-members" },
+    h("summary", {}, `${g.members.length + 1} membre${g.members.length ? "s" : ""}`),
+    h("ul", { class: "list" },
+      h("li", { class: "row" }, h("span", {}, "Vous", g.admin ? h("span", { class: "tag" }, "créateur") : null),
+        h("span", { class: "muted small" }, g.publishedAt ? `envoyé ${formatAgo(g.publishedAt)}` : "pas encore envoyé")),
+      g.members.map((m) => h("li", { class: "row" },
+        h("span", {}, m.name, m.creator ? h("span", { class: "tag" }, "créateur") : null, h("span", { class: "muted small", title: m.id }, ` #${m.id.slice(0, 6)}`)),
+        h("span", {},
+          h("span", { class: "muted small" }, `mis à jour ${formatAgo(m.at)}`),
+          g.admin
+            ? h("button", { type: "button", class: "link-btn small danger", disabled: ui.busy, onclick: () => {
+                if (confirm(`Retirer ${m.name} du groupe ? Le groupe change de clé : ${m.name} ne verra plus rien de nouveau.`)) {
+                  act(rerender, () => friendsCall(`groups/${g.id}/remove`, "POST", { member: m.id }), `${m.name} a été retiré(e).`);
+                }
+              } }, "Retirer")
+            : null)))));
+}
+
+function inviteBox(g, rerender) {
+  const code = ui.invite.get(g.id);
+  if (!code) return null;
+  return h("div", { class: "friends-invite" },
+    h("p", { class: "small" }, "Envoyez ce code aux personnes à inviter (message privé). ", h("strong", {}, "Quiconque a ce code peut lire le groupe"), " : ne le publiez pas."),
+    h("textarea", { readonly: true, rows: 3, id: `friends-code-${g.id}`, onfocus: (e) => e.target.select() }, code),
+    h("div", { class: "friends-row" },
+      h("button", { type: "button", class: "small-btn", onclick: async () => {
+        try {
+          await navigator.clipboard.writeText(code);
+          ui.message = { kind: "ok", text: "Code copié." };
+        } catch {
+          ui.message = { kind: "ok", text: "Sélectionnez le code et copiez-le." };
+        }
+        rerender();
+      } }, "Copier"),
+      h("button", { type: "button", class: "secondary small-btn", onclick: () => (ui.invite.delete(g.id), rerender()) }, "Masquer")));
+}
+
+function groupCard(g, rerender) {
+  if (g.removedMe) {
+    return h("section", { class: "card friends-group" },
+      h("h2", {}, g.name),
+      h("p", { class: "muted" }, "Vous avez été retiré(e) de ce groupe : vous ne recevez plus rien de nouveau."),
+      h("button", { type: "button", class: "secondary small-btn", onclick: () => act(rerender, () => friendsCall(`groups/${g.id}`, "DELETE"), "Groupe supprimé.") }, "Supprimer"));
+  }
+  return h("section", { class: "card friends-group" },
+    h("div", { class: "friends-head" },
+      h("h2", {}, g.name, h("span", { class: `tag ${g.kind === "class" ? "test" : ""}` }, KIND_LABEL[g.kind])),
+      h("div", { class: "friends-row" },
+        h("button", { type: "button", class: "small-btn", disabled: ui.busy, onclick: () => act(rerender, async () => {
+          const r = await friendsCall(`groups/${g.id}/invite`, "POST");
+          ui.invite.set(g.id, r.code);
+        }) }, "Inviter"),
+        h("button", { type: "button", class: "secondary small-btn danger", disabled: ui.busy, onclick: () => {
+          if (confirm(`Quitter « ${g.name} » ? Vos données partagées y seront effacées.`)) act(rerender, () => friendsCall(`groups/${g.id}`, "DELETE"), "Vous avez quitté le groupe.");
+        } }, "Quitter"))),
+    h("p", { class: "muted small" }, g.fetchedAt ? `Vérifié ${formatAgo(g.fetchedAt)}` : "Pas encore vérifié"),
+    g.error ? h("p", { class: "error-text small" }, g.error) : null,
+    inviteBox(g, rerender),
+    shareSettings(g, rerender),
+    groupTabs(g, rerender),
+    membersList(g, rerender),
+  );
+}
+
+// ---- Bottom: relays ----
+
+function relaysCard(f, rerender) {
+  return h("details", { class: "card friends-relays" },
+    h("summary", {}, "Relais et confidentialité"),
+    h("p", { class: "small" },
+      "Les messages passent par des relais Nostr (des serveurs publics qui transmettent des messages courts). ",
+      "Ils ne voient qu'un contenu chiffré, l'heure et une clé anonyme créée pour repronote, jamais vos données ni votre nom. ",
+      "La clé du groupe n'existe que dans les codes d'invitation."),
+    h("label", { class: "field" }, h("span", {}, "Relais (un par ligne, wss://…)"),
+      h("textarea", { id: "friends-relays", rows: 4, spellcheck: "false" }, f.relays.join("\n"))),
+    h("div", { class: "friends-row" },
+      h("button", { type: "button", class: "small-btn", disabled: ui.busy, onclick: () => act(rerender,
+        () => friendsCall("profile", "PUT", { relays: document.getElementById("friends-relays").value.split(/\s+/).filter(Boolean) }), "Relais enregistrés.") }, "Enregistrer"),
+      h("button", { type: "button", class: "secondary small-btn", onclick: () => (document.getElementById("friends-relays").value = f.defaultRelays.join("\n")) }, "Relais par défaut")),
+    h("p", { class: "set-hint" }, "Tous les membres d'un groupe doivent avoir au moins un relais en commun (le code d'invitation transmet les vôtres)."));
+}
+
+export default {
+  id: "amis",
+  title: "Amis",
+
+  render(_data, rerender) {
+    const f = store.state?.friends;
+    if (!f) return emptyState("Chargement…");
+    return [
+      h("div", { class: "view-toolbar" },
+        h("button", { type: "button", class: "small-btn", disabled: ui.busy || !f.groups.length,
+          onclick: () => act(rerender, () => friendsCall("refresh", "POST"), "À jour.") }, ui.busy ? "…" : "Actualiser les groupes")),
+      introCard(f, rerender),
+      f.groups.map((g) => groupCard(g, rerender)),
+      createCard(rerender),
+      relaysCard(f, rerender),
+    ];
+  },
+};

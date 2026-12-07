@@ -25,6 +25,7 @@ import { zip, safeName, type ZipEntry } from "./core/zip.ts";
 import { checkForUpdates, installUpdate, lastUpdateInfo, scheduleUpdateChecks, setUpdateInstaller, updateSettings } from "./core/updates.ts";
 import { serverInstaller } from "./core/server-update.ts";
 import { CHANNEL, PLATFORM, VERSION } from "./core/version.ts";
+import * as friends from "./friends/friends.ts";
 
 const PORT = Number(process.env.PORT ?? 4173);
 // Localhost only by default: the data is personal. HOST=0.0.0.0 exposes it on your network.
@@ -57,6 +58,14 @@ const API_INDEX = {
     { method: "PUT", path: "/api/autostart", body: "{ mode: \"off\" | \"login\" | \"boot\", minimized?: boolean }", description: "Start repronote by itself: at login (desktop app: login item; Linux server: systemd user service) or at boot (Linux server: + loginctl enable-linger). /api/state.autostart = { mode, modes, minimized, label }, or null where it isn't possible." },
     { method: "POST", path: "/api/update/install", description: "Download (checked against GitHub's SHA-256) and install the newer version found, then restart. Data is kept." },
     { method: "GET", path: "/api/documents.zip", description: "Every document (report cards, casier, homework and news attachments) in one ZIP file." },
+    { method: "POST", path: "/api/friends/groups", body: "{ name, kind: \"friends\" | \"class\" }", description: "« Amis »: create a group (you are its creator). /api/state.friends lists groups, members and what they share (never the keys)." },
+    { method: "POST", path: "/api/friends/join", body: "{ code }", description: "Join a group with its invite code (RNGRP1:…)." },
+    { method: "POST", path: "/api/friends/groups/:id/invite", description: "The group's invite code: whoever has it can join and read the group. POST so no other site can fetch it." },
+    { method: "PUT", path: "/api/friends/groups/:id", body: "{ name?, share?: { timetable, homework, tests, grades } }", description: "Rename the group (for you) or change what you share with it (posted right away)." },
+    { method: "DELETE", path: "/api/friends/groups/:id", description: "Leave the group: your shared data is replaced by an empty message on the relays." },
+    { method: "POST", path: "/api/friends/groups/:id/remove", body: "{ member }", description: "Creator only: remove a member (the group gets a new key; they see nothing new)." },
+    { method: "PUT", path: "/api/friends/profile", body: "{ name?, relays?: string[] }", description: "Name shown to your groups, and the relays (wss://) used to exchange messages." },
+    { method: "POST", path: "/api/friends/refresh", description: "Fetch the groups' updates and post yours now." },
     { method: "PUT", path: "/api/plugins/:id", body: "any JSON (max 3 MB)", description: "Data saved by a plugin (e.g. friends' timetables). Returned in /api/state under plugins." },
     { method: "POST", path: "/api/email-search", body: "{ q }", description: "Finds an e-mail address in the ENT webmail's directory (one or two queries, ranked; may open the webmail login window). Returns { results: [{ name, email, type, score }] }." },
     { method: "POST", path: "/api/download", body: "{ name, type, content, encoding?: 'base64' }", description: "Turns generated content into a download link (GET /api/download/:id, valid 10 minutes); used where blob downloads don't work (Android)." },
@@ -111,6 +120,8 @@ function sync(interactive = false, url?: string): Promise<SyncStatus> {
       const failures = await live.use((session) => syncAll(session, store), { interactive, url });
       // What's new since the last sync: webhooks and notifications (in the background).
       void notify.dispatch(store, notify.diff(before, notify.takeSnapshot(store), archiveBefore));
+      // New data: post it to the « Amis » groups (only what changed, in the background).
+      void friends.publishAll().catch(() => {});
       // Optional kinds (documents, report cards...) may legitimately fail; keep
       // their errors for the UI without turning the whole sync red.
       store.put("syncWarnings", failures);
@@ -343,6 +354,7 @@ const state = () => ({
   /** Where everything is kept on this device, shown in « Mes données ». */
   dataDir: DATA_DIR,
   autostart: autostartState(),
+  friends: friends.view(),
   pronoteURL: pronoteURL,
   data: store.all(),
 });
@@ -434,6 +446,46 @@ async function fetchContacts(): Promise<any[]> {
 }
 
 /** MCP over HTTP (stateless): AI assistants connect to http://127.0.0.1:<port>/mcp. */
+/** « Amis » routes (src/friends/). Errors meant for the student come back as { error } in French. */
+async function handleFriends(req: IncomingMessage, res: ServerResponse, path: string) {
+  try {
+    const group = path.match(/^\/api\/friends\/groups\/([0-9a-f]{16})(\/invite|\/remove)?$/);
+    if (path === "/api/friends/groups" && req.method === "POST") {
+      const body = await readJson(req);
+      return json(res, await friends.createGroup(body?.name, body?.kind));
+    }
+    if (path === "/api/friends/join" && req.method === "POST") return json(res, await friends.joinGroup((await readJson(req))?.code));
+    if (path === "/api/friends/profile" && req.method === "PUT") {
+      const body = await readJson(req);
+      await friends.setProfile({ name: body?.name, relays: body?.relays });
+      return json(res, { ok: true });
+    }
+    if (path === "/api/friends/refresh" && req.method === "POST") {
+      await friends.fetchAll();
+      return json(res, { ok: true });
+    }
+    if (group && group[2] === "/invite" && req.method === "POST") return json(res, { code: friends.inviteCode(group[1]) });
+    if (group && group[2] === "/remove" && req.method === "POST") {
+      await friends.removeMember(group[1], String((await readJson(req))?.member ?? ""));
+      return json(res, { ok: true });
+    }
+    if (group && !group[2] && req.method === "PUT") {
+      const body = await readJson(req);
+      await friends.updateGroup(group[1], { name: body?.name, share: body?.share });
+      return json(res, { ok: true });
+    }
+    if (group && !group[2] && req.method === "DELETE") {
+      await friends.leaveGroup(group[1]);
+      return json(res, { ok: true });
+    }
+    return json(res, { error: "Not found" }, 404);
+  } catch (err) {
+    if (err instanceof friends.FriendsError) return json(res, { error: err.message }, err.status);
+    console.warn(`[friends] ${(err as Error).message}`);
+    return json(res, { error: (err as Error).message || "Erreur" }, 500);
+  }
+}
+
 async function handleMcp(req: IncomingMessage, res: ServerResponse) {
   const mcp = createMcpServer(selfURL);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
@@ -672,6 +724,7 @@ const server = createServer(async (req, res) => {
       });
       return res.end(body);
     }
+    if (url.pathname.startsWith("/api/friends/")) return await handleFriends(req, res, url.pathname);
     const plugin = url.pathname.match(/^\/api\/plugins\/([a-z0-9-]{1,40})$/);
     if (plugin && req.method === "PUT") {
       const value = await readJson(req);
@@ -744,6 +797,7 @@ export function startServer({ port = PORT, host = HOST } = {}): Promise<{ port: 
       if (pronoteURL) sync(); // nothing to sync before the first login
       const timer = setInterval(() => pronoteURL && sync(), SYNC_EVERY_MS);
       const stopUpdates = scheduleUpdateChecks(store, updateNotice);
+      friends.startFriends(store);
       const handle = {
         port: actual,
         // Log out of Pronote so the next start isn't refused.

@@ -4,6 +4,11 @@
 // the home screen). Installing pins the code at the current commit (updating
 // is an explicit click) and keeps it on the local server; it then runs in a
 // sandbox (sandbox.js) with only the data it asked for.
+//
+// A third kind, « extension » (topic "repronote-extension", manifest
+// repronote-extension.json), is trusted code: loaded into repronote itself by
+// extensions.js, with full access (data, network). That's why only
+// repositories of TRUSTED_OWNERS can be installed as extensions.
 import { h, emptyState, formatAgo, keepAlive } from "../lib.js";
 import { store, pluginData, savePluginData, saveLayout, downloadFile, data as currentData } from "../state.js";
 import { PERMISSIONS, createSandbox, grantedData } from "./sandbox.js";
@@ -19,7 +24,19 @@ export const KINDS = {
     route: "#/plugins/_github-widgets", one: "widget", many: "widgets",
     title: "Widgets de la communauté", where: "une carte sur l'accueil",
   },
+  extension: {
+    topic: "repronote-extension", manifest: "repronote-extension.json", index: "github-extensions", prefix: "ext-",
+    route: "#/plugins/_github-extensions", one: "extension", many: "extensions",
+    title: "Extensions officielles", where: "des widgets chargés dans repronote, sans bac à sable", trusted: true,
+    none: "Aucune extension publiée pour l'instant.",
+  },
 };
+/**
+ * Extensions run without a sandbox (they can read everything and use the
+ * network), so only these GitHub accounts may publish them: the maintainers'.
+ */
+export const TRUSTED_OWNERS = ["AnCarsenat"];
+const trustedOwner = (repo) => TRUSTED_OWNERS.some((o) => repo.toLowerCase().startsWith(`${o.toLowerCase()}/`));
 export const TOPIC = KINDS.plugin.topic;
 
 const API = "https://api.github.com";
@@ -85,8 +102,9 @@ export function parseRepo(text) {
   return m ? `${m[1]}/${m[2]}` : null;
 }
 
-function validManifest(m, file) {
+function validManifest(m, file, kind) {
   if (!m || typeof m !== "object") throw new Error(`${file} est illisible.`);
+  if (kind === "extension" && !/^[a-z0-9-]{2,30}$/.test(String(m.id ?? ""))) throw new Error("Le manifeste d'une extension doit avoir un « id » (lettres minuscules, chiffres, tirets).");
   if (typeof m.name !== "string" || !m.name.trim()) throw new Error("Le manifeste n'a pas de nom (« name »).");
   const entry = typeof m.entry === "string" ? m.entry.replace(/^\.?\//, "") : "plugin.js";
   if (!/^[\w./-]+\.js$/.test(entry) || entry.includes("..")) throw new Error("« entry » doit être un fichier .js du dépôt.");
@@ -94,19 +112,21 @@ function validManifest(m, file) {
   const unknown = permissions.filter((p) => !PERMISSIONS[p]);
   if (unknown.length) throw new Error(`Permissions inconnues : ${unknown.join(", ")}.`);
   const icon = typeof m.icon === "string" && /^[MLHVCSQTAZmlhvcsqtaz0-9 .,-]{1,600}$/.test(m.icon) ? m.icon : null;
-  return { name: m.name.trim().slice(0, 60), description: String(m.description ?? "").slice(0, 200), version: String(m.version ?? "").slice(0, 20), entry, permissions: [...new Set(permissions)], icon };
+  const extId = kind === "extension" ? m.id : undefined;
+  return { extId, name: m.name.trim().slice(0, 60), description: String(m.description ?? "").slice(0, 200), version: String(m.version ?? "").slice(0, 20), entry, permissions: [...new Set(permissions)], icon };
 }
 
 /** Manifest + code of a repository at its latest commit (nothing is installed yet). */
 export async function fetchFromGitHub(kind, repo) {
   const k = KINDS[kind];
+  if (k.trusted && !trustedOwner(repo)) throw new Error(`Les extensions n'ont pas de bac à sable : seules celles de ${TRUSTED_OWNERS.join(", ")} peuvent être installées.`);
   const info = await getJSON(`${API}/repos/${repo}`);
   const commit = await getJSON(`${API}/repos/${repo}/commits/${encodeURIComponent(info.default_branch)}`);
   const sha = commit.sha;
   const raw = (path) => fetch(`${RAW}/${repo}/${sha}/${path}`, { referrerPolicy: "no-referrer", credentials: "omit" });
   const mr = await raw(k.manifest);
   if (!mr.ok) throw new Error(`Ce dépôt n'a pas de fichier ${k.manifest} à sa racine.`);
-  const manifest = validManifest(await mr.json().catch(() => null), k.manifest);
+  const manifest = validManifest(await mr.json().catch(() => null), k.manifest, kind);
   const cr = await raw(manifest.entry);
   if (!cr.ok) throw new Error(`Fichier introuvable : ${manifest.entry}.`);
   const code = await cr.text();
@@ -118,7 +138,7 @@ export function install(p, kind = p.kind ?? "plugin") {
   const k = KINDS[kind];
   // An update keeps the id it was installed with (ids made before the hash existed too).
   const same = installedList(kind).find((x) => x.repo.toLowerCase() === p.repo.toLowerCase());
-  const id = same?.id ?? slug(kind, p.repo);
+  const id = same?.id ?? (p.manifest.extId ? `${k.prefix}${p.manifest.extId}` : slug(kind, p.repo));
   const meta = { id, repo: p.repo, url: p.url, sha: p.sha, installedAt: Date.now(), ...p.manifest };
   const previous = pluginData(id);
   savePluginData(id, { code: p.code, storage: previous?.storage ?? null });
@@ -131,8 +151,9 @@ export function uninstall(id, kind = "plugin") {
   savePluginData(KINDS[kind].index, { list: installedList(kind).filter((x) => x.id !== id) });
   savePluginData(id, null);
   dropSandboxes(id);
-  if (kind === "widget" && store.state?.layout?.widgets) {
-    saveLayout({ ...store.state.layout, widgets: store.state.layout.widgets.filter((w) => w.type !== `gh:${id}`) });
+  if ((kind === "widget" || kind === "extension") && store.state?.layout?.widgets) {
+    const gone = kind === "widget" ? (w) => w.type === `gh:${id}` : (w) => w.type.startsWith(`ext:${id.slice(KINDS.extension.prefix.length)}:`);
+    saveLayout({ ...store.state.layout, widgets: store.state.layout.widgets.filter((w) => !gone(w)) });
   }
 }
 
@@ -178,7 +199,7 @@ function sandboxFor(meta, key) {
 
 // ---- The GitHub page: search, install ----
 
-const ui = { plugin: { results: null, searching: false, error: "" }, widget: { results: null, searching: false, error: "" } };
+const ui = Object.fromEntries(Object.keys(KINDS).map((k) => [k, { results: null, searching: false, error: "" }]));
 let pending = null; // fetched, waiting for the user's confirmation
 let typed = "";
 
@@ -189,7 +210,7 @@ async function search(kind, rerender) {
   rerender();
   try {
     const r = await getJSON(`${API}/search/repositories?q=topic:${KINDS[kind].topic}&sort=stars&order=desc&per_page=50`);
-    s.results = r.items ?? [];
+    s.results = (r.items ?? []).filter((x) => !KINDS[kind].trusted || trustedOwner(x.full_name));
   } catch (err) {
     s.error = err.message || "Recherche impossible (hors ligne ?).";
   } finally {
@@ -211,6 +232,23 @@ export async function prepare(kind, repo, rerender) {
   rerender();
 }
 
+function permissionsList(k, m) {
+  return [
+    h("p", {}, h("strong", {}, `Ce ${k.one} pourra :`)),
+    h("ul", { class: "gh-perms" },
+      m.permissions.length ? m.permissions.map((p) => h("li", {}, p === "download" ? PERMISSIONS[p].label : `lire ${PERMISSIONS[p].label}`)) : h("li", {}, "rien lire de vos données")),
+    h("p", { class: "muted small" },
+      "Il tourne dans un bac à sable : sans accès à Internet, à vos identifiants ni au reste de repronote. Son code n'est pas vérifié par repronote : n'installez que ce qui vient de personnes en qui vous avez confiance."),
+  ];
+}
+
+function extensionWarning() {
+  return h("p", { class: "small" },
+    h("strong", {}, "Une extension n'a pas de bac à sable : "),
+    "elle peut lire toutes vos données et utiliser Internet. Seules les extensions publiées par ",
+    TRUSTED_OWNERS.join(", "), " (les auteurs de repronote) peuvent être installées.");
+}
+
 function confirmPanel(kind, rerender) {
   if (!pending || pending.kind !== kind) return null;
   const k = KINDS[kind];
@@ -221,11 +259,7 @@ function confirmPanel(kind, rerender) {
     h("h2", {}, `Installer le ${k.one} « ${m.name} » ?`),
     h("p", { class: "muted small" }, `${pending.repo}${m.version ? ` · v${m.version}` : ""} · par ${pending.owner} · ★ ${pending.stars} · version ${pending.sha.slice(0, 7)}`),
     m.description ? h("p", {}, m.description) : null,
-    h("p", {}, h("strong", {}, `Ce ${k.one} pourra :`)),
-    h("ul", { class: "gh-perms" },
-      m.permissions.length ? m.permissions.map((p) => h("li", {}, p === "download" ? PERMISSIONS[p].label : `lire ${PERMISSIONS[p].label}`)) : h("li", {}, "rien lire de vos données")),
-    h("p", { class: "muted small" },
-      "Il tourne dans un bac à sable : sans accès à Internet, à vos identifiants ni au reste de repronote. Son code n'est pas vérifié par repronote : n'installez que ce qui vient de personnes en qui vous avez confiance."),
+    k.trusted ? extensionWarning() : permissionsList(k, m),
     tagged ? null : h("p", { class: "error-text small" }, `Ce dépôt n'a pas le sujet « ${k.topic} ».`),
     h("div", { class: "sh-actions" },
       h("button", { type: "button", onclick: () => {
@@ -233,6 +267,7 @@ function confirmPanel(kind, rerender) {
         pending = null;
         const id = install(p, kind);
         if (kind === "plugin") location.hash = `#/plugins/${id}`;
+        else if (kind === "extension") rerender();
         else if ((store.state?.layout?.widgets ?? []).some((w) => w.type === `gh:${id}`)) location.hash = "#/home";
         else addToHome(id);
       } }, "Installer"),
@@ -252,7 +287,9 @@ export function renderStore(kind, rerender) {
     h("section", { class: "card wide" },
       h("h2", {}, k.title),
       h("p", { class: "muted small" },
-        `Des ${k.many} publiés sur GitHub avec le sujet « ${k.topic} » (${k.where}). Chacun tourne dans un bac à sable, sans accès à Internet, et ne voit que les données que vous acceptez au moment de l'installer.`),
+        k.trusted
+          ? `Des ${k.many} publiées sur GitHub avec le sujet « ${k.topic} » par ${TRUSTED_OWNERS.join(", ")} : ${k.where}. Une fois installées, leurs widgets apparaissent dans « + Ajouter un widget ».`
+          : `Des ${k.many} publiés sur GitHub avec le sujet « ${k.topic} » (${k.where}). Chacun tourne dans un bac à sable, sans accès à Internet, et ne voit que les données que vous acceptez au moment de l'installer.`),
       h("form", { class: "gh-form", onsubmit: (e) => {
         e.preventDefault();
         const repo = parseRepo(typed);
@@ -283,7 +320,7 @@ export function renderStore(kind, rerender) {
                   h("button", { type: "button", class: `small-btn ${mine ? "secondary" : ""}`, onclick: () => prepare(kind, r.full_name, rerender) },
                     mine ? "Réinstaller / mettre à jour" : "Installer"));
               }))
-          : emptyState(`Aucun ${k.one} publié pour l'instant. Créez le vôtre : un dépôt GitHub avec le sujet « ${k.topic} » et un fichier ${k.manifest} (voir le README de repronote).`)),
+          : emptyState(k.none ?? `Aucun ${k.one} publié pour l'instant. Créez le vôtre : un dépôt GitHub avec le sujet « ${k.topic} » et un fichier ${k.manifest} (voir le README de repronote).`)),
     installed.size
       ? h("section", { class: "card wide" },
           h("h2", {}, `Installés (${installed.size})`),

@@ -283,3 +283,20 @@ export async function saveUpdateSettings(settings) {
   stateVersion++;
   emit();
 }
+
+// ---- « Amis » (src/friends/) ----
+/**
+ * Calls a /api/friends/… route and reloads the state. Returns the route's
+ * answer; throws the server's French message when it refuses.
+ */
+export async function friendsCall(path, method = "POST", body) {
+  const res = await fetch(`/api/friends/${path}`, {
+    method,
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const answer = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(answer.error ?? `HTTP ${res.status}`);
+  await refresh();
+  return answer;
+}

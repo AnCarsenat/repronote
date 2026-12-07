@@ -2,6 +2,7 @@ import { widgetTypes, widgetType, defaultLayout } from "../widgets/index.js";
 import { h, formatAgo, emptyState } from "../lib.js";
 import { store, saveLayout, saveLayoutQuietly } from "../state.js";
 import { openModal } from "../components.js";
+import { extensionsReady } from "../plugins/extensions.js";
 
 // Home screen: widgets in up to 3 columns. Each widget keeps the column you
 // put it in; on narrower screens columns merge (3 -> 2 -> 1) in order.
@@ -30,13 +31,34 @@ function visibleCols() {
 }
 const newId = (type) => `${type}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
+/** Widget types renamed since: the canteen menu became the « canthoche » extension (0.9). */
+const RENAMED_TYPES = { canteen: "ext:canthoche:menu" };
+
+/**
+ * Every saved widget, including those whose type isn't available (yet): an
+ * extension still loading, or not installed. They are hidden, never dropped,
+ * since layout() is what gets saved back on every change.
+ */
 function layout() {
   const saved = store.state?.layout?.widgets ?? defaultLayout().widgets;
   return {
     widgets: saved
-      .filter((w) => widgetType(w.type))
+      .map((w) => (RENAMED_TYPES[w.type] ? { ...w, type: RENAMED_TYPES[w.type] } : w))
       .map((w, i) => ({ ...w, col: Number.isInteger(w.col) ? Math.min(w.col, MAX_COLS - 1) : i % MAX_COLS })),
   };
+}
+
+/** Widgets that can be shown now. */
+const shownWidgets = () => layout().widgets.filter((w) => widgetType(w.type));
+
+/** « 1 widget attend son extension » with a link to install it. */
+function missingNotice() {
+  const missing = layout().widgets.filter((w) => !widgetType(w.type) && w.type.startsWith("ext:"));
+  if (!missing.length || !extensionsReady()) return null;
+  const names = [...new Set(missing.map((w) => w.type.split(":")[1]))];
+  return h("p", { class: "small home-missing" },
+    `${missing.length} widget${missing.length > 1 ? "s attendent" : " attend"} une extension (${names.join(", ")}) : `,
+    h("a", { href: "#/plugins/_github-extensions" }, "l'installer"), ".");
 }
 
 function update(change) {
@@ -349,7 +371,7 @@ export default {
   title: "Accueil",
 
   render(_data, rerender) {
-    const { widgets } = layout();
+    const widgets = shownWidgets();
     const n = visibleCols();
 
     // Full-width widgets go in a band above the columns, in their order.
@@ -384,6 +406,7 @@ export default {
         h("button", { type: "button", class: "small-btn", onclick: () => openGallery() }, "+ Ajouter un widget"),
         h("span", { class: "muted small" }, "Glissez ⋮⋮ pour déplacer · ⚙ pour régler"),
       ),
+      missingNotice(),
       wide.length ? h("div", { class: "home-wide" }, wide.map((w) => widgetCard(w, rerender))) : null,
       widgets.length ? h("div", { class: "home-cols", style: { "--cols": String(n) } }, columns) : emptyState("Aucun widget. Ajoutez-en un !"),
     ];

@@ -21,12 +21,12 @@ import workload from "./workload.js";
 import recentGrades from "./recent-grades.js";
 import note from "./note.js";
 import embed from "./embed.js";
-import canteen from "./canteen.js";
 import { installedWidgetTypes } from "../plugins/github.js";
+import { extensionWidgetTypes } from "../plugins/extensions.js";
 
-export const builtinWidgetTypes = [now, day, todo, tests, workload, recentGrades, note, embed, canteen];
-/** Built-in widgets, then the ones installed from GitHub ("gh:<id>"). */
-export const widgetTypes = () => [...builtinWidgetTypes, ...installedWidgetTypes()];
+export const builtinWidgetTypes = [now, day, todo, tests, workload, recentGrades, note, embed];
+/** Built-in widgets, then the ones installed from GitHub ("gh:<id>") and from extensions ("ext:<extension>:<type>"). */
+export const widgetTypes = () => [...builtinWidgetTypes, ...installedWidgetTypes(), ...extensionWidgetTypes()];
 export const widgetType = (type) => widgetTypes().find((w) => w.type === type);
 
 // `col`: column on wide screens (0 = left). Narrower screens merge columns.

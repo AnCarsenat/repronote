@@ -73,7 +73,8 @@ Write throwaway test scripts in a scratch folder, not in the repo.
 - Static files are served only from `web/` (path normalisation check). Uploaded/generated content goes through `/api/download/:id` with `Content-Disposition: attachment`.
 - `cacheFromURL` only fetches URLs of the configured Pronote instance.
 - Webhook URLs must be https (or http to localhost).
-- The « Menu de la cantine » widget (`web/widgets/canteen.js`) reads a Cant'Hoche site's public JSON (`/api/menus`) only once the user adds it: https only, no cookies, no referrer, at most once an hour (10 min after a failure), cached in localStorage. Nothing about the student is sent. Never make it automatic or more frequent.
+- **Extensions** (`web/plugins/extensions.js`, kind `extension` in `web/plugins/github.js`) are *trusted* code loaded into the app without a sandbox (full data and network access). Only repositories of `TRUSTED_OWNERS` (the maintainers) can be installed; keep it that way, and never load an extension that isn't pinned to a commit. Each extension documents its own network use (e.g. `AnCarsenat/repronote-canthoche`: canteen menus from a Cant'Hoche site, at most once an hour, no cookies, no referrer).
+- **« Amis »** (`src/friends/`): data shared with a group is AES-256-GCM encrypted with the group key before it reaches a Nostr relay; the key travels only inside invite codes (never to a relay, never in `/api/state`, never logged or exported), and so does `friendsSecret`. Only what the user ticked for that group is posted (`buildShared`), and everything received is re-validated (`cleanShared`). Leaving or unticking must take the data off the relays right away (`left` message / re-post).
 - The « Page web » widget (`web/widgets/embed.js`) frames only https pages, never our own origin, with no `allow-top-navigation`, and sends only the origin as referrer (`referrerpolicy="origin"`, no path). Keep those checks.
 - **Community plugins/widgets are untrusted code.** They run only in `web/plugins/sandbox.js`: their code in a Worker (no `location`, so it can't navigate the frame to leak data), the frame runs only our nonce'd bootstrap, which sanitizes the HTML they render. Never:
   - add `allow-same-origin` (or other sandbox flags);
@@ -113,7 +114,7 @@ Write throwaway test scripts in a scratch folder, not in the repo.
 - **The ENT keeps you logged in with session cookies.** Closing the login browser drops them; `session-cookies.ts` saves and restores them. Don't remove it.
 - **Sandboxed environments** (like the one an agent may run in) can intercept HTTPS with their own CA: Node's `fetch` then fails with `SELF_SIGNED_CERT_IN_CHAIN` while `curl` works. School networks do the same (Île-de-France lycées: "RIDF Lycees - Root CA"), so `src/core/system-ca.ts` (imported first by `server.ts`) adds the system certificates to Node's list. Keep it first.
 - **Downloads:** `blob:` downloads don't work in the Android WebView. Use `downloadFile()` from `web/state.js` (goes through `/api/download`).
-- **Mobile layout:** test at 390 px. The tab bar collapses into « Plus »; the timetable shows 1/3/5 days; widgets move by touch-dragging the ⋮⋮ grip.
+- **Mobile layout:** test at 390 px. The tab bar is one row that scrolls sideways (no « Plus » menu: it cost a click per tab); the timetable shows 1/3/5 days; widgets move by touch-dragging the ⋮⋮ grip.
 - **Accessibility:**
   - Keep keyboard access (buttons, not clickable divs) and `aria-*` labels.
   - Respect `data-motion="reduce"`.

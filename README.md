@@ -20,6 +20,8 @@
 - **Devoirs à cocher**, dans une liste qui défile jusqu'à la fin de l'année, et un graphique de la charge de travail.
 - **Vraie moyenne générale** : coefficients des matières, bonus, préréglages bac et brevet.
 - **Plugins** : les **calculateurs** (bac, brevet, « où gagner des points »), l'**emploi du temps partagé** (échangez vos emplois du temps avec vos amis : qui est en cours, quand vous êtes libres ensemble, export PDF / HTML / agenda), et des plugins et widgets de la communauté installés depuis GitHub, chacun dans un bac à sable.
+- **Amis et classe** : créez un groupe d'amis ou de classe avec un code d'invitation, et partagez votre emploi du temps, vos devoirs, vos évaluations ou vos notes (vous choisissez, groupe par groupe). Tout se met à jour seul, **chiffré de bout en bout**, sans compte ni serveur à nous (voir plus bas).
+- **Extensions officielles**, à installer si vous en avez besoin : par exemple le **menu de la cantine** ([repronote-canthoche](https://github.com/AnCarsenat/repronote-canthoche), pour canthoche.fr et les autres sites Cant'Hoche).
 - **Widget Note** sur l'accueil, en Markdown simple mis en forme pendant la frappe.
 - **Statistiques** : évolution de la moyenne, matière par matière.
 - **Exports** : emploi du temps en PDF, tous vos documents (bulletins, casier, pièces jointes) en un ZIP, toutes vos données en JSON.
@@ -218,6 +220,14 @@ Le serveur local expose une API JSON. `GET /api` en donne la liste.
 | GET | `/api/export` | Toutes les données en un fichier JSON |
 | GET | `/api/documents.zip` | Tous les documents (bulletins, casier, pièces jointes) en un ZIP |
 | PUT | `/api/plugins/:id` | Données d'un plugin (3 Mo max) |
+| POST | `/api/friends/groups` | « Amis » : crée un groupe — `{ "name", "kind": "friends" \| "class" }` ; `/api/state.friends` liste les groupes, membres et ce qu'ils partagent (jamais les clés) |
+| POST | `/api/friends/join` | Rejoint un groupe — `{ "code": "RNGRP1:…" }` |
+| POST | `/api/friends/groups/:id/invite` | Le code d'invitation du groupe (quiconque l'a peut lire le groupe) |
+| PUT | `/api/friends/groups/:id` | `{ "name"?, "share"?: { "timetable", "homework", "tests", "grades" } }` : ce que vous partagez avec ce groupe (envoyé tout de suite) |
+| DELETE | `/api/friends/groups/:id` | Quitte le groupe (vos données partagées y sont effacées) |
+| POST | `/api/friends/groups/:id/remove` | Créateur seulement : retire un membre — `{ "member" }` (le groupe change de clé) |
+| PUT | `/api/friends/profile` | `{ "name"?, "relays"?: ["wss://…"] }` : votre nom dans les groupes, et les relais utilisés |
+| POST | `/api/friends/refresh` | Récupère les nouveautés des groupes et envoie les vôtres maintenant |
 | POST | `/api/download` | Transforme un contenu généré en téléchargement (`GET /api/download/:id`, 10 min) — utilisé là où les téléchargements `blob:` ne marchent pas (Android) |
 | POST | `/api/update/check` | Vérifier maintenant s'il existe une nouvelle version |
 | PUT | `/api/update/settings` | `{ "enabled": true, "channel": "stable" \| "dev" }` |
@@ -242,6 +252,20 @@ repronote expose ses données à un assistant IA via le [Model Context Protocol]
   ```
 
 Outils : `get_today`, `get_timetable`, `get_homework`, `set_homework_done`, `get_grades`, `get_news`, `mark_news_read`, `get_notebook`, `get_lesson_contents`, `list_documents`, `sync_now`.
+
+## Amis et classe : comment ça marche
+
+- Un groupe, c'est une **clé secrète** créée sur votre appareil. Le **code d'invitation** la contient : quiconque a le code peut lire le groupe, envoyez-le en message privé.
+- Chacun envoie ce qu'il a choisi de partager avec ce groupe, **chiffré avec la clé** (AES-256-GCM), à des **relais Nostr** : des serveurs publics qui transmettent des messages courts, sans compte. Ils ne voient qu'un contenu illisible, l'heure et une clé anonyme créée pour repronote — jamais vos données ni votre nom. Les relais se changent dans la page Amis.
+- repronote envoie après chaque synchronisation (seulement si quelque chose a changé) et regarde les nouveautés toutes les 5 minutes : les autres reçoivent vos mises à jour même quand votre repronote est fermé.
+- Le créateur peut **retirer** quelqu'un : le groupe change de clé, la personne retirée ne voit plus rien de nouveau (elle garde ce qu'elle avait déjà vu). **Quitter** efface vos données du groupe sur les relais.
+- Les amis qui partagent leur emploi du temps apparaissent aussi, à jour, dans le plugin **Emploi du temps partagé** (heures libres communes).
+
+## Extensions officielles
+
+Dans **Plugins → Extensions officielles** : des modules publiés avec le sujet `repronote-extension` (manifeste `repronote-extension.json`). Contrairement aux plugins de la communauté, une extension **n'a pas de bac à sable** (elle peut lire vos données et utiliser Internet) : seules celles des auteurs de repronote (`TRUSTED_OWNERS` dans `web/plugins/github.js`) peuvent être installées. Comme les plugins, elles sont figées sur un commit ; « Mettre à jour » est un choix explicite.
+
+Le fichier d'entrée est un module ES dont l'export par défaut est `setup(api)`, qui renvoie `{ widgets: [...] }` (des widgets comme ceux de `web/widgets/`) ; `api.lib` est `web/lib.js`, `api.components` est `web/components.js`, `api.storage` garde ses données. Exemple : [repronote-canthoche](https://github.com/AnCarsenat/repronote-canthoche).
 
 ## Plugins et widgets de la communauté
 

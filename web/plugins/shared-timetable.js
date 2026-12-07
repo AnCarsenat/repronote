@@ -2,8 +2,8 @@
 // file, nothing goes through any server), then see side by side who is in class
 // and when everyone is free. Exports the shared week as a printable HTML page
 // or the common free slots as a calendar (.ics).
-import { h, classList, classTitle, startOfWeek, addDays, sameDay, formatShortDay, formatTime, inDuration, emptyState, DAY } from "../lib.js";
-import { pluginData, savePluginData, downloadFile, data as currentData } from "../state.js";
+import { h, classList, classTitle, startOfWeek, addDays, sameDay, formatShortDay, formatTime, inDuration, emptyState, DAY, formatAgo } from "../lib.js";
+import { pluginData, savePluginData, downloadFile, data as currentData, store } from "../state.js";
 import { getSettings } from "../settings.js";
 import { weekPdf, rgb } from "../pdf.js";
 import { inviteBlock } from "../invite.js";
@@ -88,11 +88,40 @@ const firstName = (full) => {
   return parts.find((p) => p !== p.toUpperCase()) ?? parts[0] ?? "";
 };
 
+/**
+ * Members of my « Amis » groups who share their timetable: always up to date,
+ * nothing to paste. Someone in several groups counts once (latest update).
+ */
+function liveFriends() {
+  const byId = new Map();
+  for (const g of store.state?.friends?.groups ?? []) {
+    for (const m of g.members) {
+      if (!m.shared.timetable || (byId.get(m.id)?.sharedAt ?? 0) > m.at) continue;
+      byId.set(m.id, {
+        id: `p2p:${m.id}`,
+        name: m.name,
+        sharedAt: m.at,
+        live: g.name,
+        // Canceled classes are free time, as in my own lessons.
+        lessons: m.shared.timetable.filter((l) => !l[4]).map(([start, length, subject, room]) => [start, length, subject, room]),
+      });
+    }
+  }
+  return [...byId.values()];
+}
+
 function people(data, s) {
   const me = { id: "me", name: s.myName || firstName(data.user?.name) || "Moi", color: COLORS[0], lessons: myLessons(data, true), me: true };
-  const list = [me, ...s.friends.map((f, i) => ({ ...f, color: f.color ?? COLORS[(i + 1) % COLORS.length] }))];
+  const pasted = s.friends.filter((f) => !liveFriends().some((l) => l.name.toLowerCase() === f.name.toLowerCase()));
+  const list = [me, ...liveFriends(), ...pasted].map((f, i) => ({ ...f, color: f.color ?? COLORS[i % COLORS.length] }));
   const safe = getSettings().colorblind;
   return list.map((p, i) => ({ ...p, pat: i % 8, color: safe ? SAFE_COLORS[i % SAFE_COLORS.length] : p.color }));
+}
+
+function personSource(p) {
+  if (p.me) return "votre emploi du temps synchronisé";
+  if (p.live) return `groupe « ${p.live} » · à jour automatiquement (${formatAgo(p.sharedAt)})`;
+  return `partagé le ${new Date(p.sharedAt).toLocaleDateString("fr-FR")}`;
 }
 
 const toLesson = ([start, length, subject, room]) => {
@@ -421,9 +450,9 @@ export default {
               h("strong", {}, p.name),
               p.me ? h("span", { class: "tag" }, "moi") : null),
             h("span", { class: "muted small" },
-              p.me ? "votre emploi du temps synchronisé" : `partagé le ${new Date(p.sharedAt).toLocaleDateString("fr-FR")}`,
+              personSource(p),
               status === "typical" ? " · semaine type" : status === "missing" ? " · pas de données cette semaine" : ""),
-            p.me ? null : h("span", { class: "sh-person-actions" },
+            p.me || p.live ? null : h("span", { class: "sh-person-actions" },
               getSettings().colorblind ? null : h("input", { type: "color", value: p.color, "aria-label": `Couleur de ${p.name}`, onchange: (e) =>
                 save({ friends: settings().friends.map((f) => (f.id === p.id ? { ...f, color: e.target.value } : f)) }) }),
               h("button", { type: "button", class: "icon-btn", title: `Retirer ${p.name}`, "aria-label": `Retirer ${p.name}`, onclick: () => {

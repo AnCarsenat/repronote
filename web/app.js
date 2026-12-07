@@ -11,6 +11,7 @@ import notebook from "./views/notebook.js";
 import news from "./views/news.js";
 import documents from "./views/documents.js";
 import account from "./views/account.js";
+import friends from "./views/friends.js";
 import stats from "./views/stats.js";
 import settings, { setViews } from "./views/settings.js";
 import welcome from "./views/welcome.js";
@@ -18,7 +19,7 @@ import "./notifications.js";
 import { caretOffset, setCaret } from "./md-editor.js";
 import { updateBanner, watchUpdate } from "./updates.js";
 
-const views = [home, timetable, homework, grades, stats, plugins, resources, notebook, news, documents, account, settings];
+const views = [home, timetable, homework, grades, stats, friends, plugins, resources, notebook, news, documents, account, settings];
 setViews(() => views);
 const $ = (id) => document.getElementById(id);
 
@@ -52,77 +53,63 @@ function renderHeader() {
   ].filter(Boolean));
 }
 
-// ---- Tabs: as many as fit on one line, the rest in a "Plus" menu ----
-let moreOpen = false;
+// ---- Tabs: all on one line, never hidden behind a menu ----
+//
+// A "Plus" menu cost a click for every tab past the first few. Now every tab
+// stays in the row: tighter spacing when they almost fit, then the row
+// scrolls sideways (swipe on phones, mouse wheel on computers), with a fade on
+// the side where more tabs are. The current tab is always scrolled into view.
+let lastActive = null;
 
 function renderNav(tabs, active) {
   const nav = $("nav");
-  const links = tabs.map((v) =>
-    h("a", { href: `#/${v.id}`, class: v === active ? "active" : "", "aria-current": v === active ? "page" : false, "data-id": v.id }, v.title));
-  const btn = h("button", { type: "button", class: "nav-more-btn", "aria-haspopup": "true", "aria-expanded": String(moreOpen),
-    onclick: (e) => {
-      e.stopPropagation();
-      moreOpen = !moreOpen;
-      fitNav();
-    } }, "Plus ▾");
-  nav.replaceChildren(...links, h("div", { class: "nav-more" }, btn));
+  const scroll = nav.scrollLeft;
+  nav.replaceChildren(...tabs.map((v) =>
+    h("a", { href: `#/${v.id}`, class: v === active ? "active" : "", "aria-current": v === active ? "page" : false, "data-id": v.id }, v.title)));
+  nav.scrollLeft = scroll; // the minute refresh must not jump the row back
   fitNav();
+  if (active !== lastActive) {
+    lastActive = active;
+    showActiveTab();
+  }
 }
 
-/** Hides the tabs that don't fit (never the current one) and lists them under "Plus". */
+/** Tighter tabs if that's enough to fit them all; then the edge fades. */
 function fitNav() {
   const nav = $("nav");
-  const links = [...nav.querySelectorAll(":scope > a")];
-  const more = nav.querySelector(".nav-more");
-  if (!more) return;
-  for (const a of links) a.classList.remove("nav-overflow");
-  more.hidden = false;
-  more.querySelector(".nav-menu")?.remove();
-  const gap = parseFloat(getComputedStyle(nav).columnGap) || 0;
-  const widths = links.map((a) => a.getBoundingClientRect().width + gap);
-  const total = widths.reduce((x, y) => x + y, 0);
-  const available = nav.clientWidth;
-  if (total <= available + 1) {
-    more.hidden = true;
-    moreOpen = false;
-    return;
-  }
-  // Room for "Plus" and the current tab first, then the others in order.
-  let room = available - more.getBoundingClientRect().width - gap;
-  const activeIndex = links.findIndex((a) => a.classList.contains("active"));
-  if (activeIndex >= 0) room -= widths[activeIndex];
-  const hidden = [];
-  links.forEach((a, i) => {
-    if (i === activeIndex) return;
-    if (widths[i] <= room) room -= widths[i];
-    else {
-      room = -Infinity; // keep the order: once one doesn't fit, the rest go too
-      a.classList.add("nav-overflow");
-      hidden.push(a);
-    }
-  });
-  const btn = more.querySelector(".nav-more-btn");
-  btn.setAttribute("aria-expanded", String(moreOpen));
-  if (moreOpen) {
-    more.append(h("div", { class: "nav-menu", role: "menu" },
-      hidden.map((a) => h("a", { href: a.getAttribute("href"), role: "menuitem", onclick: () => (moreOpen = false) }, a.textContent))));
-  }
+  nav.classList.remove("tight");
+  if (nav.scrollWidth > nav.clientWidth + 1) nav.classList.add("tight");
+  updateNavFades();
 }
 
-new ResizeObserver(() => fitNav()).observe(document.getElementById("nav"));
-document.addEventListener("click", (e) => {
-  if (moreOpen && !e.target.closest?.(".nav-more")) {
-    moreOpen = false;
-    fitNav();
-  }
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && moreOpen) {
-    moreOpen = false;
-    fitNav();
-    document.querySelector(".nav-more-btn")?.focus();
-  }
-});
+function updateNavFades() {
+  const nav = $("nav");
+  nav.classList.toggle("fade-start", nav.scrollLeft > 2);
+  nav.classList.toggle("fade-end", nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 2);
+}
+
+/** Scrolls the row (not the page) so the current tab is fully visible, with a bit of the next one. */
+function showActiveTab() {
+  const nav = $("nav");
+  const a = nav.querySelector("a.active");
+  if (!a) return;
+  const margin = 40;
+  if (a.offsetLeft - margin < nav.scrollLeft) nav.scrollLeft = a.offsetLeft - margin;
+  else if (a.offsetLeft + a.offsetWidth + margin > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = a.offsetLeft + a.offsetWidth + margin - nav.clientWidth;
+  updateNavFades();
+}
+
+{
+  const nav = document.getElementById("nav");
+  new ResizeObserver(() => fitNav()).observe(nav);
+  nav.addEventListener("scroll", updateNavFades, { passive: true });
+  // A mouse wheel scrolls vertically: turn it into sideways scrolling over the tabs.
+  nav.addEventListener("wheel", (e) => {
+    if (nav.scrollWidth <= nav.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    nav.scrollLeft += e.deltaY;
+    e.preventDefault();
+  }, { passive: false });
+}
 
 function renderBanner() {
   const banner = $("banner");

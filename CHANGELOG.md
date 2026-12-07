@@ -6,6 +6,21 @@ Une section par version, la plus récente en haut, écrite pour les élèves :
 ce qui change pour eux, en phrases courtes. Les titres de version
 (`## 0.6.0`) sont lus par `scripts/release-notes.mjs`.
 
+## 0.9.0
+
+### Nouveautés
+
+- Nouvelle page « Amis » : créez un groupe d'amis ou de classe, invitez avec un code, et partagez votre emploi du temps, vos devoirs, vos évaluations ou vos notes (au choix, groupe par groupe). Tout se met à jour seul, même quand le repronote des autres est fermé, et c'est chiffré : seuls les membres du groupe peuvent lire.
+- Dans un groupe de classe : les devoirs de tout le monde réunis, avec ceux qui manquent dans votre Pronote signalés.
+- « Emploi du temps partagé » : vos amis des groupes y apparaissent tout seuls, toujours à jour.
+- Le menu de la cantine devient une extension à installer (Plugins → Extensions officielles), avec un nouvel affichage : les jours de la semaine en un coup d'œil, déjeuner et dîner en onglets, les plats au choix, la légende des couleurs et une option pour mettre en avant les plats végétariens. Si vous aviez déjà le widget, il revient dès l'extension installée.
+
+- Les onglets du haut sont tous sur une ligne, sans menu « Plus » : ils se resserrent, puis la ligne défile de côté (glisser sur téléphone, molette sur ordinateur).
+
+### Corrections
+
+- Un widget dont l'extension n'est pas (encore) chargée n'est plus effacé de l'accueil quand on déplace un autre widget.
+
 ## 0.8.0
 
 ### Nouveautés
