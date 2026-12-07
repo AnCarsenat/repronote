@@ -133,7 +133,7 @@ const versionOf = (release: any): string =>
 function installCommand(dev: boolean): string | undefined {
   const kind = PLATFORM === "server-installed" ? "--server" : PLATFORM === "desktop-appimage" ? "--app" : null;
   if (!kind) return undefined;
-  return `curl -fsSL https://github.com/${REPO}/releases/${dev ? "download/dev" : "latest/download"}/install-linux.sh | bash -s -- ${kind}${dev ? " --dev" : ""}`;
+  return `curl -fsSL https://github.com/${REPO}/releases/${dev ? "download/dev-build" : "latest/download"}/install-linux.sh | bash -s -- ${kind}${dev ? " --dev" : ""}`;
 }
 
 let last: UpdateInfo | null = null;
@@ -168,7 +168,7 @@ export async function checkForUpdates(store: Store, { force = false } = {}): Pro
     if (!r.ok) throw new Error(`GitHub a répondu ${r.status}`);
     const releases: any[] = await r.json();
     const stable = releases.find((x) => !x.draft && !x.prerelease);
-    const dev = releases.find((x) => !x.draft && x.prerelease && x.tag_name === "dev") ?? releases.find((x) => !x.draft && x.prerelease);
+    const dev = releases.find((x) => !x.draft && x.prerelease && (x.tag_name === "dev-build" || x.tag_name === "dev")) ?? releases.find((x) => !x.draft && x.prerelease);
     // Dev channel: whichever is highest (right after a release, it's the release).
     const release = settings.channel === "dev"
       ? [dev, stable].filter(Boolean).sort((a, b) => (isNewer(versionOf(a), versionOf(b)) ? -1 : 1))[0]

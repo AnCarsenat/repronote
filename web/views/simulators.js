@@ -257,103 +257,334 @@ function coefText(def, item) {
 }
 
 // ---- The view ----
+//
+// render() works out the calculator's context (which calculator, session,
+// class, Pronote averages, items and values) once, then each part of the page
+// is built by its own function from that context `ctx`.
+
+/** Keep focus/caret when the app re-renders (background refresh every minute). */
+function keepFocus() {
+  const active = document.activeElement;
+  if (!active?.id?.startsWith("sim-")) return;
+  const { id, selectionStart, selectionEnd } = active;
+  requestAnimationFrame(() => {
+    const el = document.getElementById(id);
+    if (!el || el === document.activeElement) return;
+    el.focus();
+    try {
+      el.setSelectionRange(selectionStart, selectionEnd);
+    } catch {
+      // not a text input
+    }
+  });
+}
+
+/** First chip: where one more grade raises the overall average the most. */
+function pointsChip(u, rerender) {
+  const on = u.calc === "points";
+  return h("button", { type: "button", class: `chip ${on ? "active" : ""}`, "aria-pressed": on ? "true" : "false",
+    onclick: () => ((u.calc = "points"), persist(), rerender()) }, "Où gagner des points");
+}
+
+/** The bac session to show by default: the student's own (Première sits it a year later). */
+function defaultSession(calc, level) {
+  if (calc.bac) return level === "1re" ? 2028 : 2027;
+  return calc.sessions.includes(2027) ? 2027 : calc.sessions[0];
+}
+
+/** Where prefilled marks come from: a period with averages, or the year (default). */
+function chooseSource(u, periodsWithData) {
+  if (u.source === "year" || periodsWithData.some((p) => p.id === u.source)) return u.source ?? "year";
+  return "year";
+}
+
+function calculatorChips(ctx) {
+  const { calc, set } = ctx;
+  return h("div", { class: "view-toolbar" },
+    pointsChip(ctx.u, ctx.rerender),
+    CALCULATORS.map((c) =>
+      h("button", { type: "button", class: `chip ${c === calc ? "active" : ""}`, "aria-pressed": c === calc ? "true" : "false", onclick: () => set({ calc: c.id }) }, c.label)),
+  );
+}
+
+function optionsBar(ctx) {
+  const { calc, def, session, level, u, set, periodsWithData, source } = ctx;
+  return h("div", { class: "view-toolbar sim-options" },
+    def.session
+      ? h("div", { class: "sim-seg", role: "group", "aria-label": "Session" },
+          h("span", { class: "muted small" }, "Session"),
+          calc.sessions.map((s) =>
+            h("button", { type: "button", class: `chip ${s === session ? "active" : ""}`, onclick: () => set({ sessions: { ...u.sessions, [calc.id]: s } }) },
+              String(s), s >= 2028 ? "*" : "")))
+      : null,
+    calc.bac
+      ? h("div", { class: "sim-seg", role: "group", "aria-label": "Classe actuelle" },
+          h("span", { class: "muted small" }, "Je suis en"),
+          [["1re", "Première"], ["Tle", "Terminale"]].map(([v, label]) =>
+            h("button", { type: "button", class: `chip ${v === level ? "active" : ""}`, onclick: () => set({ level: v }) }, label)))
+      : null,
+    def.scheme !== "custom" && periodsWithData.length
+      ? h("label", { class: "sim-seg" },
+          h("span", { class: "muted small" }, "Moyennes Pronote"),
+          h("select", { onchange: (e) => set({ source: e.target.value }) },
+            h("option", { value: "year", selected: source === "year" }, "Année (moyenne des périodes)"),
+            periodsWithData.map((p) => h("option", { value: p.id, selected: p.id === source }, p.name))))
+      : null,
+  );
+}
+
+/** Items of a calculator: fixed by the rules, or the user's own rows ("custom" average). */
+function calculatorItems(def, st) {
+  if (def.scheme !== "custom") return def.items;
+  if (!Array.isArray(st.rows)) {
+    st.rows = def.rowsTemplate.map((r, i) => ({ id: `r${i}`, label: r.label, coef: String(r.coef), mark: "", pro: Boolean(r.pro) }));
+    persist();
+  }
+  return st.rows.map((r) => ({ id: r.id, label: r.label || "Sans nom", coef: parseNum(r.coef) ?? 0, pro: r.pro }));
+}
+
+// ---- Custom average: editable rows ----
+
+function customRow(ctx, r) {
+  const { calc, def, items, update, st, rerender } = ctx;
+  const fromPronote = () => Boolean(r.from && parseNum(r.mark) === r.pfMark);
+  const tag = h("span", { class: "tag sim-src", title: r.from ? `Pronote : ${r.from}` : "", hidden: !fromPronote() }, "Pronote");
+  const item = () => items.find((i) => i.id === r.id);
+  const markInput = h("input", {
+    id: `sim-${calc.id}-${r.id}-mark`, type: "text", inputmode: "decimal", value: r.mark ?? "", placeholder: "–",
+    class: validMark(parseNum(r.mark)) ? "" : "invalid", "aria-label": `Note ${r.label}`,
+    oninput: (e) => {
+      r.mark = e.target.value;
+      e.target.classList.toggle("invalid", !validMark(parseNum(r.mark)));
+      tag.hidden = !fromPronote();
+      persist();
+      update();
+    },
+  });
+  const proCheck = def.proFlag
+    ? h("label", { class: "sim-check small" },
+        h("input", { type: "checkbox", checked: Boolean(r.pro), onchange: (e) => {
+          r.pro = e.target.checked;
+          item().pro = r.pro;
+          persist();
+          update();
+        } }),
+        "épreuve professionnelle")
+    : null;
+  return h("li", { class: "sim-row custom" },
+    h("div", { class: "sim-label" },
+      h("input", {
+        id: `sim-${calc.id}-${r.id}-label`, type: "text", value: r.label ?? "", class: "sim-name", "aria-label": "Nom de l'épreuve",
+        oninput: (e) => {
+          r.label = e.target.value;
+          item().label = r.label || "Sans nom";
+          persist();
+          update();
+        },
+      }),
+      h("div", { class: "sim-sub" }, tag, proCheck),
+    ),
+    markInput,
+    h("label", { class: "sim-coef-input" },
+      h("span", { class: "muted small" }, "coef"),
+      h("input", {
+        id: `sim-${calc.id}-${r.id}-coef`, type: "text", inputmode: "decimal", value: r.coef ?? "1",
+        class: validCoef(parseNum(r.coef)) ? "" : "invalid", "aria-label": `Coefficient ${r.label}`,
+        oninput: (e) => {
+          r.coef = e.target.value;
+          const n = parseNum(r.coef);
+          e.target.classList.toggle("invalid", !validCoef(n));
+          item().coef = validCoef(n) && n !== null ? n : 0;
+          persist();
+          update();
+        },
+      }),
+    ),
+    h("button", { type: "button", class: "icon-btn", title: "Retirer", "aria-label": `Retirer ${r.label}`, onclick: () => {
+      st.rows = st.rows.filter((x) => x !== r);
+      st.selected = (st.selected ?? []).filter((id) => id !== r.id);
+      persist();
+      rerender();
+    } }, "×"),
+  );
+}
+
+/** Replaces the rows with the Pronote subject averages and the user's subject coefficients. */
+function importPronote(ctx) {
+  const { subjects, st, rerender } = ctx;
+  const settings = store.state?.subjectSettings ?? {};
+  const rows = [];
+  subjects.forEach((s, i) => {
+    if (s.avg == null) return;
+    const { coef = 1, mode = "normal" } = settings[s.name] ?? {};
+    if (mode === "excluded") return;
+    const pfMark = Math.round(s.avg * 100) / 100;
+    rows.push({ id: `p${Date.now().toString(36)}${i}`, label: s.name, coef: String(coef), mark: toInput(pfMark), pfMark, from: s.name });
+  });
+  if (!rows.length) return;
+  st.rows = rows;
+  st.selected = [];
+  persist();
+  rerender();
+}
+
+function customForm(ctx) {
+  const { calc, def, st, hasPronote, rerender } = ctx;
+  return h("section", { class: "card sim-form" },
+    h("h2", {}, def.pass != null ? "Épreuves" : "Notes et coefficients"),
+    def.notes.map((t) => h("p", { class: "muted small" }, t)),
+    h("ul", { class: "list sim-rows" }, st.rows.map((r) => customRow(ctx, r))),
+    h("div", { class: "sim-actions" },
+      h("button", { type: "button", class: "secondary small-btn", onclick: () => {
+        st.rows.push({ id: `r${Date.now().toString(36)}`, label: "", coef: "1", mark: "", pro: false });
+        persist();
+        rerender();
+      } }, "+ Ajouter une ligne"),
+      def.importPronote && hasPronote
+        ? h("button", { type: "button", class: "secondary small-btn", title: "Remplace la liste par vos moyennes et coefficients de matières", onclick: () => importPronote(ctx) },
+            "Importer mes moyennes Pronote")
+        : null,
+      h("button", { type: "button", class: "secondary small-btn danger", onclick: () => {
+        delete saved.calcs[calc.id];
+        persist();
+        rerender();
+      } }, "Réinitialiser"),
+    ),
+  );
+}
+
+// ---- Exam calculators: one row per paper/subject, prefilled from Pronote ----
+
+function examRow(ctx, item) {
+  const { calc, def, st, update, prefillFor, rawValue } = ctx;
+  const pf = prefillFor(item);
+  const tag = h("span", { class: "tag sim-src" });
+  const reset = h("button", { type: "button", class: "link-btn small", title: pf ? `Revenir à la moyenne Pronote (${toInput(pf.value)})` : "" }, "↺ Pronote");
+  const input = h("input", {
+    id: `sim-${calc.id}-${item.id}`, type: "text", inputmode: "decimal", value: rawValue(item), placeholder: "–",
+    "aria-label": `${item.label} (note sur 20)`,
+  });
+  const refreshRow = () => {
+    const manual = st.values[item.id] !== undefined;
+    const raw = rawValue(item);
+    input.classList.toggle("invalid", !validMark(parseNum(raw)));
+    const fromPronote = pf && (!manual || parseNum(raw) === Math.round(pf.value * 100) / 100);
+    tag.hidden = !pf;
+    tag.textContent = fromPronote ? "Pronote" : "modifié";
+    tag.className = `tag sim-src ${fromPronote ? "" : "edited"}`;
+    tag.title = pf ? `Pronote : ${pf.from} (${toInput(pf.value)})` : "";
+    reset.hidden = !pf || !manual || fromPronote;
+  };
+  input.addEventListener("input", () => {
+    st.values[item.id] = input.value;
+    persist();
+    refreshRow();
+    update();
+  });
+  reset.addEventListener("click", () => {
+    delete st.values[item.id];
+    input.value = rawValue(item);
+    persist();
+    refreshRow();
+    update();
+  });
+  refreshRow();
+  return h("li", { class: "sim-row" },
+    h("div", { class: "sim-label" },
+      h("label", { for: input.id }, item.label),
+      item.note ? h("span", { class: "muted small sim-note" }, item.note) : null,
+      h("span", { class: "sim-sub" }, tag, reset),
+    ),
+    input,
+    h("span", { class: "muted small sim-coef" }, coefText(def, item)),
+  );
+}
+
+/** The line above the marks: prefilled or not, and from which class for the bac. */
+function examFormIntro({ hasPronote, calc, level }) {
+  if (!hasPronote) return "Saisissez vos notes sur 20 (ou synchronisez Pronote pour préremplir).";
+  const estimates = "tout reste modifiable. Les notes d'épreuves préremplies ne sont que des estimations.";
+  if (!calc.bac) return `Les champs marqués « Pronote » sont préremplis avec vos moyennes ; ${estimates}`;
+  return `Les champs marqués « Pronote » sont préremplis avec vos moyennes de cette année (${level === "1re" ? "Première" : "Terminale"}) ; ${estimates}`;
+}
+
+function examForm(ctx) {
+  const { calc, def, st, rerender } = ctx;
+  st.values ??= {};
+  const groups = [...new Set(def.items.map((i) => i.group))];
+  return h("section", { class: "card sim-form" },
+    h("h2", {}, "Mes notes"),
+    h("p", { class: "muted small" }, examFormIntro(ctx)),
+    groups.map((g) => {
+      const list = def.items.filter((i) => i.group === g);
+      const coefs = list.filter((i) => !i.optional && i.coef).reduce((a, i) => a + i.coef, 0);
+      return h("div", { class: "sim-group" },
+        h("h3", {}, GROUPS[g] ?? g, coefs && def.scheme !== "brevet" ? h("span", { class: "muted small" }, ` · ${fmtNum(coefs)}`) : null),
+        h("ul", { class: "list sim-rows" }, list.map((item) => examRow(ctx, item))),
+      );
+    }),
+    h("div", { class: "sim-actions" },
+      h("button", { type: "button", class: "secondary small-btn danger", title: "Efface vos saisies et revient aux moyennes Pronote", onclick: () => {
+        delete saved.calcs[calc.id];
+        persist();
+        rerender();
+      } }, "Effacer mes saisies"),
+    ),
+    def.notes.map((t) => h("p", { class: "muted small" }, t)),
+  );
+}
+
+/** « Il me faut combien en… ? »: the static part (target field); chips and answers are filled by update(). */
+function solverCard(ctx, solverChips, solverOut) {
+  const { calc, st, update } = ctx;
+  return h("section", { class: "card sim-solver" },
+    h("h2", {}, "Il me faut combien en… ?"),
+    h("p", { class: "muted small" }, "Choisissez une ou plusieurs épreuves : on calcule la note minimale à y avoir (la même dans chacune) pour atteindre chaque palier, les autres notes restant celles saisies."),
+    solverChips,
+    h("label", { class: "sim-target" },
+      h("span", { class: "small" }, "Ma cible (moyenne /20)"),
+      h("input", {
+        id: `sim-${calc.id}-target`, type: "text", inputmode: "decimal", value: st.custom ?? "", placeholder: "ex. 15",
+        oninput: (e) => {
+          st.custom = e.target.value;
+          e.target.classList.toggle("invalid", !validMark(parseNum(st.custom)));
+          persist();
+          update();
+        },
+      }),
+    ),
+    solverOut,
+  );
+}
 
 export default {
   id: "simulateurs",
   title: "Calculateurs",
 
   render(data, rerender) {
-    // Keep focus/caret when the app re-renders (background refresh every minute).
-    const active = document.activeElement;
-    if (active?.id?.startsWith("sim-")) {
-      const { id, selectionStart, selectionEnd } = active;
-      requestAnimationFrame(() => {
-        const el = document.getElementById(id);
-        if (!el || el === document.activeElement) return;
-        el.focus();
-        try {
-          el.setSelectionRange(selectionStart, selectionEnd);
-        } catch {
-          // not a text input
-        }
-      });
-    }
-
+    keepFocus();
     const u = ui();
-    // First chip: where one more grade raises the overall average the most.
-    const pointsChip = h("button", { type: "button", class: `chip ${u.calc === "points" ? "active" : ""}`, "aria-pressed": u.calc === "points" ? "true" : "false",
-      onclick: () => ((u.calc = "points"), persist(), rerender()) }, "Où gagner des points");
     if (u.calc === "points") {
       return [
-        h("div", { class: "view-toolbar" }, pointsChip,
+        h("div", { class: "view-toolbar" }, pointsChip(u, rerender),
           CALCULATORS.map((c) => h("button", { type: "button", class: "chip", "aria-pressed": "false", onclick: () => ((u.calc = c.id), persist(), rerender()) }, c.label))),
         renderPoints(data, rerender),
       ];
     }
+
+    // ---- Context shared by every part of the page ----
     const calc = CALCULATORS.find((c) => c.id === u.calc) ?? CALCULATORS[0];
     const level = u.level ?? guessLevel(data);
     u.sessions ??= {};
-    const defaultSession = calc.bac ? (level === "1re" ? 2028 : 2027) : calc.sessions.includes(2027) ? 2027 : calc.sessions[0];
-    const session = calc.sessions.includes(u.sessions[calc.id]) ? u.sessions[calc.id] : defaultSession;
+    const session = calc.sessions.includes(u.sessions[calc.id]) ? u.sessions[calc.id] : defaultSession(calc, level);
     const def = calc.build(session);
     const st = calcState(calc.id);
-
     const grades = data.grades;
     const periodsWithData = (grades?.periods ?? []).filter((p) => hasValues(periodAverages(grades, p.id)));
-    const source = u.source === "year" || periodsWithData.some((p) => p.id === u.source) ? u.source ?? "year" : "year";
+    const source = chooseSource(u, periodsWithData);
     const subjects = pronoteSubjects(grades, source);
     const prefill = buildPrefill(subjects);
-    const hasPronote = subjects.some((s) => s.avg != null);
-
-    const set = (change) => {
-      Object.assign(u, change);
-      persist();
-      rerender();
-    };
-
-    // ---- Toolbars ----
-    const toolbar = h("div", { class: "view-toolbar" },
-      pointsChip,
-      CALCULATORS.map((c) =>
-        h("button", { type: "button", class: `chip ${c === calc ? "active" : ""}`, "aria-pressed": c === calc ? "true" : "false", onclick: () => set({ calc: c.id }) }, c.label)),
-    );
-
-    const options = h("div", { class: "view-toolbar sim-options" },
-      def.session
-        ? h("div", { class: "sim-seg", role: "group", "aria-label": "Session" },
-            h("span", { class: "muted small" }, "Session"),
-            calc.sessions.map((s) =>
-              h("button", { type: "button", class: `chip ${s === session ? "active" : ""}`, onclick: () => set({ sessions: { ...u.sessions, [calc.id]: s } }) },
-                String(s), s >= 2028 ? "*" : "")))
-        : null,
-      calc.bac
-        ? h("div", { class: "sim-seg", role: "group", "aria-label": "Classe actuelle" },
-            h("span", { class: "muted small" }, "Je suis en"),
-            [["1re", "Première"], ["Tle", "Terminale"]].map(([v, label]) =>
-              h("button", { type: "button", class: `chip ${v === level ? "active" : ""}`, onclick: () => set({ level: v }) }, label)))
-        : null,
-      def.scheme !== "custom" && periodsWithData.length
-        ? h("label", { class: "sim-seg" },
-            h("span", { class: "muted small" }, "Moyennes Pronote"),
-            h("select", { onchange: (e) => set({ source: e.target.value }) },
-              h("option", { value: "year", selected: source === "year" }, "Année (moyenne des périodes)"),
-              periodsWithData.map((p) => h("option", { value: p.id, selected: p.id === source }, p.name))))
-        : null,
-    );
-
-    // ---- Items and values ----
-    let items;
-    let rowsUI;
-    if (def.scheme === "custom") {
-      if (!Array.isArray(st.rows)) {
-        st.rows = def.rowsTemplate.map((r, i) => ({ id: `r${i}`, label: r.label, coef: String(r.coef), mark: "", pro: Boolean(r.pro) }));
-        persist();
-      }
-      items = st.rows.map((r) => ({ id: r.id, label: r.label || "Sans nom", coef: parseNum(r.coef) ?? 0, pro: r.pro }));
-    } else {
-      items = def.items;
-    }
-
+    const items = calculatorItems(def, st);
     const prefillFor = (item) => (item.match && (!item.year || item.year === level) ? prefill[item.match] ?? null : null);
     const rawValue = (item) => {
       if (def.scheme === "custom") return st.rows.find((r) => r.id === item.id)?.mark ?? "";
@@ -364,223 +595,35 @@ export default {
     };
     const values = () => Object.fromEntries(items.map((it) => [it.id, markOrNull(rawValue(it))]));
 
-    // Result / solver nodes, rebuilt on every keystroke.
+    // Result / solver nodes, rebuilt on every keystroke by update().
     const resultBox = h("div", { class: "sim-result-body", "aria-live": "polite" });
     const solverChips = h("div", { class: "sim-pick" });
     const solverOut = h("div", {});
     st.custom ??= def.scheme === "custom" && !def.pass ? "12" : "";
-
     const update = () => {
       const vals = values();
       const r = compute(def, items, vals);
       resultBox.replaceChildren(...renderResult(def, items, vals, r).filter(Boolean));
       renderSolver(def, items, vals, r, st, solverChips, solverOut, update);
     };
-
-    // ---- Form ----
-    let form;
-    if (def.scheme === "custom") {
-      const row = (r) => {
-        const markInput = h("input", {
-          id: `sim-${calc.id}-${r.id}-mark`, type: "text", inputmode: "decimal", value: r.mark ?? "", placeholder: "–",
-          class: validMark(parseNum(r.mark)) ? "" : "invalid", "aria-label": `Note ${r.label}`,
-          oninput: (e) => {
-            r.mark = e.target.value;
-            e.target.classList.toggle("invalid", !validMark(parseNum(r.mark)));
-            tag.hidden = !(r.from && parseNum(r.mark) === r.pfMark);
-            persist();
-            update();
-          },
-        });
-        const tag = h("span", { class: "tag sim-src", title: r.from ? `Pronote : ${r.from}` : "", hidden: !(r.from && parseNum(r.mark) === r.pfMark) }, "Pronote");
-        return h("li", { class: "sim-row custom" },
-          h("div", { class: "sim-label" },
-            h("input", {
-              id: `sim-${calc.id}-${r.id}-label`, type: "text", value: r.label ?? "", class: "sim-name", "aria-label": "Nom de l'épreuve",
-              oninput: (e) => {
-                r.label = e.target.value;
-                items.find((i) => i.id === r.id).label = r.label || "Sans nom";
-                persist();
-                update();
-              },
-            }),
-            h("div", { class: "sim-sub" },
-              tag,
-              def.proFlag
-                ? h("label", { class: "sim-check small" },
-                    h("input", { type: "checkbox", checked: Boolean(r.pro), onchange: (e) => {
-                      r.pro = e.target.checked;
-                      items.find((i) => i.id === r.id).pro = r.pro;
-                      persist();
-                      update();
-                    } }),
-                    "épreuve professionnelle")
-                : null,
-            ),
-          ),
-          markInput,
-          h("label", { class: "sim-coef-input" },
-            h("span", { class: "muted small" }, "coef"),
-            h("input", {
-              id: `sim-${calc.id}-${r.id}-coef`, type: "text", inputmode: "decimal", value: r.coef ?? "1",
-              class: validCoef(parseNum(r.coef)) ? "" : "invalid", "aria-label": `Coefficient ${r.label}`,
-              oninput: (e) => {
-                r.coef = e.target.value;
-                const n = parseNum(r.coef);
-                e.target.classList.toggle("invalid", !validCoef(n));
-                items.find((i) => i.id === r.id).coef = validCoef(n) && n !== null ? n : 0;
-                persist();
-                update();
-              },
-            }),
-          ),
-          h("button", { type: "button", class: "icon-btn", title: "Retirer", "aria-label": `Retirer ${r.label}`, onclick: () => {
-            st.rows = st.rows.filter((x) => x !== r);
-            st.selected = (st.selected ?? []).filter((id) => id !== r.id);
-            persist();
-            rerender();
-          } }, "×"),
-        );
-      };
-
-      const importPronote = () => {
-        const settings = store.state?.subjectSettings ?? {};
-        const rows = [];
-        subjects.forEach((s, i) => {
-          if (s.avg == null) return;
-          const { coef = 1, mode = "normal" } = settings[s.name] ?? {};
-          if (mode === "excluded") return;
-          const pfMark = Math.round(s.avg * 100) / 100;
-          rows.push({ id: `p${Date.now().toString(36)}${i}`, label: s.name, coef: String(coef), mark: toInput(pfMark), pfMark, from: s.name });
-        });
-        if (!rows.length) return;
-        st.rows = rows;
-        st.selected = [];
+    const ctx = {
+      data, rerender, u, calc, level, session, def, st, periodsWithData, source, subjects, items, prefillFor, rawValue, update,
+      hasPronote: subjects.some((s) => s.avg != null),
+      set: (change) => {
+        Object.assign(u, change);
         persist();
         rerender();
-      };
+      },
+    };
 
-      form = h("section", { class: "card sim-form" },
-        h("h2", {}, def.pass != null ? "Épreuves" : "Notes et coefficients"),
-        def.notes.map((t) => h("p", { class: "muted small" }, t)),
-        h("ul", { class: "list sim-rows" }, st.rows.map(row)),
-        h("div", { class: "sim-actions" },
-          h("button", { type: "button", class: "secondary small-btn", onclick: () => {
-            st.rows.push({ id: `r${Date.now().toString(36)}`, label: "", coef: "1", mark: "", pro: false });
-            persist();
-            rerender();
-          } }, "+ Ajouter une ligne"),
-          def.importPronote && hasPronote
-            ? h("button", { type: "button", class: "secondary small-btn", title: "Remplace la liste par vos moyennes et coefficients de matières", onclick: importPronote },
-                "Importer mes moyennes Pronote")
-            : null,
-          h("button", { type: "button", class: "secondary small-btn danger", onclick: () => {
-            delete saved.calcs[calc.id];
-            persist();
-            rerender();
-          } }, "Réinitialiser"),
-        ),
-      );
-    } else {
-      st.values ??= {};
-      const row = (item) => {
-        const pf = prefillFor(item);
-        const tag = h("span", { class: "tag sim-src" });
-        const reset = h("button", { type: "button", class: "link-btn small", title: pf ? `Revenir à la moyenne Pronote (${toInput(pf.value)})` : "" }, "↺ Pronote");
-        const input = h("input", {
-          id: `sim-${calc.id}-${item.id}`, type: "text", inputmode: "decimal", value: rawValue(item), placeholder: "–",
-          "aria-label": `${item.label} (note sur 20)`,
-        });
-        const refreshRow = () => {
-          const manual = st.values[item.id] !== undefined;
-          const raw = rawValue(item);
-          input.classList.toggle("invalid", !validMark(parseNum(raw)));
-          const fromPronote = pf && (!manual || parseNum(raw) === Math.round(pf.value * 100) / 100);
-          tag.hidden = !pf;
-          tag.textContent = fromPronote ? "Pronote" : "modifié";
-          tag.className = `tag sim-src ${fromPronote ? "" : "edited"}`;
-          tag.title = pf ? `Pronote : ${pf.from} (${toInput(pf.value)})` : "";
-          reset.hidden = !pf || !manual || fromPronote;
-        };
-        input.addEventListener("input", () => {
-          st.values[item.id] = input.value;
-          persist();
-          refreshRow();
-          update();
-        });
-        reset.addEventListener("click", () => {
-          delete st.values[item.id];
-          input.value = rawValue(item);
-          persist();
-          refreshRow();
-          update();
-        });
-        refreshRow();
-        return h("li", { class: "sim-row" },
-          h("div", { class: "sim-label" },
-            h("label", { for: input.id }, item.label),
-            item.note ? h("span", { class: "muted small sim-note" }, item.note) : null,
-            h("span", { class: "sim-sub" }, tag, reset),
-          ),
-          input,
-          h("span", { class: "muted small sim-coef" }, coefText(def, item)),
-        );
-      };
-
-      const groups = [...new Set(def.items.map((i) => i.group))];
-      form = h("section", { class: "card sim-form" },
-        h("h2", {}, "Mes notes"),
-        h("p", { class: "muted small" },
-          hasPronote
-            ? calc.bac
-              ? `Les champs marqués « Pronote » sont préremplis avec vos moyennes de cette année (${level === "1re" ? "Première" : "Terminale"}) ; tout reste modifiable. Les notes d'épreuves préremplies ne sont que des estimations.`
-              : "Les champs marqués « Pronote » sont préremplis avec vos moyennes ; tout reste modifiable. Les notes d'épreuves préremplies ne sont que des estimations."
-            : "Saisissez vos notes sur 20 (ou synchronisez Pronote pour préremplir)."),
-        groups.map((g) => {
-          const list = def.items.filter((i) => i.group === g);
-          const coefs = list.filter((i) => !i.optional && i.coef).reduce((a, i) => a + i.coef, 0);
-          return h("div", { class: "sim-group" },
-            h("h3", {}, GROUPS[g] ?? g, coefs && def.scheme !== "brevet" ? h("span", { class: "muted small" }, ` · ${fmtNum(coefs)}`) : null),
-            h("ul", { class: "list sim-rows" }, list.map(row)),
-          );
-        }),
-        h("div", { class: "sim-actions" },
-          h("button", { type: "button", class: "secondary small-btn danger", title: "Efface vos saisies et revient aux moyennes Pronote", onclick: () => {
-            delete saved.calcs[calc.id];
-            persist();
-            rerender();
-          } }, "Effacer mes saisies"),
-        ),
-        def.notes.map((t) => h("p", { class: "muted small" }, t)),
-      );
-    }
-
-    // ---- Solver card (static part: custom target) ----
-    const solver = h("section", { class: "card sim-solver" },
-      h("h2", {}, "Il me faut combien en… ?"),
-      h("p", { class: "muted small" }, "Choisissez une ou plusieurs épreuves : on calcule la note minimale à y avoir (la même dans chacune) pour atteindre chaque palier, les autres notes restant celles saisies."),
-      solverChips,
-      h("label", { class: "sim-target" },
-        h("span", { class: "small" }, "Ma cible (moyenne /20)"),
-        h("input", {
-          id: `sim-${calc.id}-target`, type: "text", inputmode: "decimal", value: st.custom ?? "", placeholder: "ex. 15",
-          oninput: (e) => {
-            st.custom = e.target.value;
-            e.target.classList.toggle("invalid", !validMark(parseNum(st.custom)));
-            persist();
-            update();
-          },
-        }),
-      ),
-      solverOut,
-    );
-
+    const form = def.scheme === "custom" ? customForm(ctx) : examForm(ctx);
+    const solver = solverCard(ctx, solverChips, solverOut);
     const result = h("section", { class: "card sim-result" }, h("h2", {}, "Résultat"), resultBox);
     update();
 
     return [
-      toolbar,
-      options,
+      calculatorChips(ctx),
+      optionsBar(ctx),
       h("div", { class: "sim-layout" },
         h("div", { class: "sim-main" }, form),
         h("div", { class: "sim-side" }, result, solver),
@@ -711,7 +754,12 @@ function solveText(s) {
 
 // ---- Solver ----
 
-const chipLabel = (i) => (i.group === "cc1" ? `${i.label} (1re)` : i.group === "cc2" ? `${i.label} (Tle)` : i.label);
+/** Bac items exist for both years of contrôle continu: say which one. */
+function chipLabel(i) {
+  if (i.group === "cc1") return `${i.label} (1re)`;
+  if (i.group === "cc2") return `${i.label} (Tle)`;
+  return i.label;
+}
 
 function renderSolver(def, items, vals, r, st, chips, out, update) {
   const pickable = items.filter((i) => !(i.coef === 0) || i.bonus);

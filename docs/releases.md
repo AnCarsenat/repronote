@@ -4,7 +4,7 @@
 
 | Branch | Role | Published as | Download page |
 |---|---|---|---|
-| `dev` | Day-to-day work. Features land here first (directly or through PRs into `dev`). | The rolling **`dev` pre-release**, rebuilt on every push: version `X.Y.Z-dev.<CI run number>` | <https://ancarsenat.github.io/repronote/dev/> |
+| `dev` | Day-to-day work. Features land here first (directly or through PRs into `dev`). | The rolling **dev pre-release** (tag `dev-build`), rebuilt on every push: version `X.Y.Z-dev.<CI run number>` | <https://ancarsenat.github.io/repronote/dev/> |
 | `main` | Stable. Only receives `dev` when it is ready to ship (merge `dev` → `main`), plus urgent fixes. | **Stable releases**, from a `vX.Y.Z` tag on `main` | <https://ancarsenat.github.io/repronote/> |
 
 Feature branches start from `dev` and are merged back into `dev`. Never commit release work directly on `main` except a hotfix; a hotfix on `main` is merged back into `dev` right after.
@@ -30,15 +30,15 @@ Feature branches start from `dev` and are merged back into `dev`. Never commit r
 
 ## The dev pre-release
 
-Job `release-dev` in `.github/workflows/build.yml`: after a successful build of a push to `dev`, it deletes the previous `dev` release and tag and creates a new pre-release named `Dev <version>` with all files and `install-linux.sh`, at that commit. Its notes are the `CHANGELOG.md` section of the coming version (`scripts/release-notes.mjs <version> dev`). Pre-releases never become GitHub's "latest", so stable links (`/releases/latest`) are not affected.
+Job `release-dev` in `.github/workflows/build.yml`: after a successful build of a push to `dev`, it deletes the previous `dev-build` release and tag (and the legacy `dev` one) and creates a new pre-release named `Dev <version>` with all files and `install-linux.sh`, at that commit. Its notes are the `CHANGELOG.md` section of the coming version (`scripts/release-notes.mjs <version> dev`). The tag isn't called `dev`: a tag named like the branch makes `git push origin dev` ambiguous. Pre-releases never become GitHub's "latest", so stable links (`/releases/latest`) are not affected.
 
 ## Download pages (GitHub Pages)
 
-`.github/workflows/pages.yml` runs when `site/` (or the screenshots) change on either branch. It checks out **both** branches and publishes `main`'s `site/` at the root and `dev`'s `site/` under `/dev/`. The page reads the matching release from the GitHub API (`/releases/latest` or `/releases/tags/dev`) and picks the right file for the visitor's device. Pages must be enabled once with "GitHub Actions" as the source (Settings → Pages, or `gh api -X POST repos/AnCarsenat/repronote/pages -f build_type=workflow`).
+`.github/workflows/pages.yml` runs when `site/` (or the screenshots) change on either branch. It checks out **both** branches and publishes `main`'s `site/` at the root and `dev`'s `site/` under `/dev/`. The page reads the matching release from the GitHub API (`/releases/latest` or `/releases/tags/dev-build`) and picks the right file for the visitor's device. Pages must be enabled once with "GitHub Actions" as the source (Settings → Pages, or `gh api -X POST repos/AnCarsenat/repronote/pages -f build_type=workflow`).
 
 ## Updates in the apps
 
-`src/core/updates.ts` asks `GET /repos/AnCarsenat/repronote/releases`: channel `stable` takes the first non-pre-release, channel `dev` the highest of the `dev` pre-release (version read from its title) and the latest release. The user picks the channel in Réglages → À propos.
+`src/core/updates.ts` asks `GET /repos/AnCarsenat/repronote/releases`: channel `stable` takes the first non-pre-release, channel `dev` the highest of the `dev-build` pre-release (version read from its title) and the latest release. The user picks the channel in Réglages → À propos.
 
 With **Installer automatiquement** on (default), a newer version is downloaded into `DATA_DIR/updates`, checked against the asset's `digest` (`sha256:…`, from the releases API; no digest = no automatic install), and handed to the installer the shell registered with `setUpdateInstaller`. A failed version isn't retried automatically (`updateFailed`); « Installer » retries. Installers replace the program only, never the data:
 

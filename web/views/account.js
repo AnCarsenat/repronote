@@ -7,6 +7,7 @@ import { store } from "../state.js";
 // The page is re-rendered often (see AGENTS.md): what the user is doing lives here.
 let contacts = null; // the directory, loaded on demand
 let contactsState = "idle"; // idle | loading | error
+let contactsError = "";
 let contactsQuery = "";
 let emailsState = "idle"; // idle | loading | error ("Rechercher les adresses e-mail")
 let emailsError = "";
@@ -66,16 +67,24 @@ async function loadContactEmails(rerender) {
 
 async function loadContacts(rerender) {
   contactsState = "loading";
+  contactsError = "";
   rerender();
   try {
-    const r = await fetch("/api/contacts");
-    if (!r.ok) throw new Error();
-    contacts = await r.json();
+    contacts = await fetchJSON("/api/contacts");
     contactsState = "idle";
-  } catch {
+  } catch (err) {
     contactsState = "error";
+    contactsError = directoryErrorText(err.message);
   }
   rerender();
+}
+
+/** The directory comes live from Pronote: say why it failed, in words. */
+function directoryErrorText(message) {
+  if (/log in again|login|session/i.test(message)) return "La connexion à Pronote a expiré : utilisez « Se reconnecter » dans le bandeau en haut, puis réessayez.";
+  if (/offline|fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|INTERNET|NETWORK/i.test(message)) return "Pas de connexion à Internet : l'annuaire vient directement de Pronote.";
+  if (/Unexpected token|JSON/i.test(message)) return "Le serveur local ne répond pas correctement : relancez repronote.";
+  return `Pronote n'a pas donné l'annuaire (${message}).`;
 }
 
 // ---- Small pieces ----
@@ -152,7 +161,7 @@ function emailSearchResults() {
   const results = find.results;
   if (!results) return null;
   if (!results.length) {
-    return h("p", { class: "muted small", "aria-live": "polite" }, `Personne trouvé pour « ${find.searched} ». Essayez le nom seul, ou une autre orthographe.`);
+    return h("p", { class: "muted small", "aria-live": "polite" }, `Aucun résultat pour « ${find.searched} ». Essayez le nom seul, ou une autre orthographe.`);
   }
   // Highlight the first result only when it clearly matches better than the next one.
   const [first, second] = results;
@@ -187,7 +196,10 @@ function showDirectoryButton(rerender) {
   let label = "Afficher l'annuaire";
   if (contactsState === "loading") label = "Chargement…";
   else if (contactsState === "error") label = "Échec — réessayer";
-  return h("button", { type: "button", class: "secondary small-btn", disabled: contactsState === "loading", onclick: () => loadContacts(rerender) }, label);
+  return [
+    h("button", { type: "button", class: "secondary small-btn", disabled: contactsState === "loading", onclick: () => loadContacts(rerender) }, label),
+    contactsState === "error" ? h("p", { class: "error-text small", role: "alert" }, contactsError) : null,
+  ];
 }
 
 function contactsTable(rerender) {
@@ -252,7 +264,8 @@ function storedDataCard(data) {
   const warnings = Object.entries(data.syncWarnings ?? {});
   return h("section", { class: "card wide" },
     h("h2", {}, "Données enregistrées sur cet ordinateur"),
-    h("p", { class: "muted small" }, `Dernière synchronisation réussie ${formatAgo(store.state?.lastSuccessfulSync)}. Tout est gardé dans le dossier data/ du projet, utilisable hors ligne.`),
+    h("p", { class: "muted small" }, `Dernière synchronisation réussie ${formatAgo(store.state?.lastSuccessfulSync)}. Tout est gardé sur cet appareil et reste utilisable hors ligne.`),
+    store.state?.dataDir ? h("div", { class: "copy-row" }, h("span", { class: "muted small" }, "Dossier :"), h("code", {}, store.state.dataDir), copyButton(store.state.dataDir)) : null,
     h("table", { class: "kinds" },
       h("tbody", {}, kinds.map(([k, v]) => h("tr", {}, h("td", {}, k), h("td", { class: "muted small" }, `mis à jour ${formatAgo(v.fetchedAt)}`)))),
     ),

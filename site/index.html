@@ -253,14 +253,14 @@
     const REPO = "AnCarsenat/repronote";
     // Same page for both channels: /repronote/ (stable) and /repronote/dev/ (dev pre-release).
     const DEV = /\/dev\/?$/.test(location.pathname.replace(/index\.html$/, ""));
-    const RELEASE_PAGE = `https://github.com/${REPO}/releases/${DEV ? "tag/dev" : "latest"}`;
+    const RELEASE_PAGE = `https://github.com/${REPO}/releases/${DEV ? "tag/dev-build" : "latest"}`;
     if (DEV) {
       document.getElementById("dev-banner").hidden = false;
       const link = document.getElementById("channel-link");
       link.textContent = "Version stable";
       link.href = "../";
       document.title = "repronote (dev) — Pronote, en mieux";
-      document.getElementById("linux-cmd").textContent = `curl -fsSL https://github.com/${REPO}/releases/download/dev/install-linux.sh | bash -s -- --dev`;
+      document.getElementById("linux-cmd").textContent = `curl -fsSL https://github.com/${REPO}/releases/download/dev-build/install-linux.sh | bash -s -- --dev`;
     }
     for (const a of document.querySelectorAll('a[href$="/releases/latest"]')) a.href = RELEASE_PAGE;
     const ua = navigator.userAgent;
@@ -274,7 +274,7 @@
       document.getElementById("main-dl-label").textContent = labels[os];
       if (os === "linux") document.getElementById("main-dl").href = "#telecharger";
     }
-    fetch(`https://api.github.com/repos/${REPO}/releases/${DEV ? "tags/dev" : "latest"}`, { headers: { Accept: "application/vnd.github+json" } })
+    fetch(`https://api.github.com/repos/${REPO}/releases/${DEV ? "tags/dev-build" : "latest"}`, { headers: { Accept: "application/vnd.github+json" } })
       .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
       .then((release) => {
         document.getElementById("version").textContent = DEV ? (/\d+\.\d+\.\d+-dev\.\d+/.exec(release.name ?? "")?.[0] ?? "dev") : release.tag_name;

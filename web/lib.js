@@ -225,6 +225,28 @@ export function overallAverage(subjects, settings = {}) {
   return den > 0 ? Math.min(20, (num + bonus) / den) : null;
 }
 
+// ---- Frames that must not reload ----
+//
+// A frame (embed, GitHub widget) reloads whenever it leaves the page, and views
+// are rebuilt from scratch every minute. keepAlive() wraps such a node in a
+// slot; when the node is already on screen, the new slot stays empty and
+// app.js moves the live node into it with moveBefore(), which keeps it loaded.
+const kept = new Map(); // slot key -> node on screen, waiting for its new slot
+
+export function keepAlive(key, node) {
+  const slot = h("div", { class: "keep-slot", "data-keep": key });
+  if (node.isConnected) kept.set(key, node);
+  else slot.append(node);
+  return slot;
+}
+
+/** The node waiting for the empty slot `key` (app.js), once. */
+export function takeKept(key) {
+  const node = kept.get(key);
+  kept.delete(key);
+  return node;
+}
+
 // ---- Small UI pieces ----
 
 export function emptyState(text) {

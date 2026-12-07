@@ -6,6 +6,24 @@ Une section par version, la plus récente en haut, écrite pour les élèves :
 ce qui change pour eux, en phrases courtes. Les titres de version
 (`## 0.6.0`) sont lus par `scripts/release-notes.mjs`.
 
+## 0.7.0
+
+### Nouveautés
+
+- Nouveau widget « Page web » : une page de votre choix sur l'accueil (agenda, vidéo YouTube, site de la classe…).
+- Widget « Cours du jour » : les pauses entre les cours prennent de la place selon leur durée (une longue pause se voit tout de suite, la pause déjeuner est hachurée), un résumé de la journée, des flèches pour voir les autres jours, et un affichage compact.
+- Réglages → Onglets : « Démarrer avec la session » lance repronote quand vous ouvrez votre session, pour recevoir les notifications sans y penser.
+- Après une mise à jour, une fenêtre montre ce qui a changé. On la retrouve avec « Quoi de neuf ? » dans Réglages → À propos.
+- Mes données : le vrai dossier où repronote garde vos données est affiché, avec un bouton pour copier son chemin.
+- repronote garde un journal (`logs/repronote.log` dans son dossier de données) pour comprendre un problème de connexion après coup. Il reste sur votre appareil.
+
+### Corrections
+
+- Une connexion bloquée n'empêche plus la suivante : elle est abandonnée et une nouvelle repart.
+- L'annuaire explique pourquoi il ne s'affiche pas (connexion à refaire, messagerie indisponible…).
+- La page se met à jour plus vite juste après le démarrage.
+- Les widgets installés depuis GitHub ne se rechargent plus toutes les minutes.
+
 ## 0.6.0
 
 ### Nouveautés

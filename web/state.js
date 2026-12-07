@@ -268,6 +268,16 @@ export async function installUpdate() {
   emit();
 }
 
+/** « Démarrer avec la session ». Throws the server's message (e.g. systemctl's) when it fails. */
+export async function saveAutostart(enabled) {
+  const res = await fetch("/api/autostart", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+  store.state = keepUnsaved(body);
+  stateVersion++;
+  emit();
+}
+
 export async function saveUpdateSettings(settings) {
   store.state = keepUnsaved(await call("/api/update/settings", { method: "PUT", body: JSON.stringify(settings) }));
   stateVersion++;

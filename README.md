@@ -15,7 +15,7 @@
 
 ## Ce que ça fait
 
-- **Tout sur un seul écran d'accueil** : prochain cours, devoirs, dernières notes, évaluations… Vous choisissez les widgets et leur place.
+- **Tout sur un seul écran d'accueil** : prochain cours, cours du jour avec les pauses, devoirs, dernières notes, évaluations, une page web de votre choix… Vous choisissez les widgets et leur place.
 - **Emploi du temps lisible**, avec les heures de trou, les cours annulés et les évaluations. Touchez un cours pour voir la salle et le professeur.
 - **Devoirs à cocher**, dans une liste qui défile jusqu'à la fin de l'année, et un graphique de la charge de travail.
 - **Vraie moyenne générale** : coefficients des matières, bonus, préréglages bac et brevet.
@@ -221,6 +221,7 @@ Le serveur local expose une API JSON. `GET /api` en donne la liste.
 | POST | `/api/download` | Transforme un contenu généré en téléchargement (`GET /api/download/:id`, 10 min) — utilisé là où les téléchargements `blob:` ne marchent pas (Android) |
 | POST | `/api/update/check` | Vérifier maintenant s'il existe une nouvelle version |
 | PUT | `/api/update/settings` | `{ "enabled": true, "channel": "stable" \| "dev" }` |
+| PUT | `/api/autostart` | `{ "enabled": true }`: start repronote with the session (desktop app, Linux server) |
 
 Exemple :
 

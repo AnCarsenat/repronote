@@ -1,5 +1,5 @@
 import { h, formatAgo } from "../lib.js";
-import { store, syncNow, saveLayout, saveNotifications, testNotifications } from "../state.js";
+import { store, syncNow, saveLayout, saveNotifications, testNotifications, saveAutostart } from "../state.js";
 import { browserNotificationsUsable } from "../notifications.js";
 import { inviteBlock } from "../invite.js";
 import { updateSettingsBlock, consumeOpenAbout } from "../updates.js";
@@ -77,93 +77,119 @@ const ICONS = {
 
 // ---- Categories ----
 
-function appearance(s) {
+/** Thème: automatic, light or dark, with a thumbnail of each. */
+function themeGroup(s) {
   const themes = [
     { value: "auto", label: "Automatique", hint: "Suit le système" },
     { value: "light", label: "Clair" },
     { value: "dark", label: "Sombre" },
   ];
+  return h("div", { class: "set-group" },
+    h("h3", {}, "Thème"),
+    h("div", { class: "theme-grid", role: "radiogroup", "aria-label": "Thème" },
+      themes.map((t) => {
+        const id = `set-theme-${t.value}`;
+        return h("label", { class: `theme-card ${s.theme === t.value ? "on" : ""}`, for: id },
+          h("input", { type: "radio", id, name: "set-theme", checked: s.theme === t.value, onchange: () => setSetting("theme", t.value) }),
+          h("span", { class: `theme-thumb ${t.value}`, "aria-hidden": "true" },
+            h("span", { class: "th-bar" }), h("span", { class: "th-line" }), h("span", { class: "th-line short" }), h("span", { class: "th-pill" })),
+          h("span", { class: "theme-name" }, t.label, t.hint ? h("span", { class: "set-hint" }, t.hint) : null));
+      })),
+  );
+}
+
+/** Couleur d'accent: presets, a custom colour (live preview) and a sample of what it changes. */
+function accentGroup(s) {
   const custom = isHex(s.accent) && !ACCENTS.some((a) => a.value === s.accent.toLowerCase());
   const accent = isHex(s.accent) ? s.accent.toLowerCase() : DEFAULT_ACCENT;
+  return h("div", { class: "set-group" },
+    h("h3", {}, "Couleur d'accent"),
+    h("div", { class: "swatches", role: "radiogroup", "aria-label": "Couleur d'accent" },
+      ACCENTS.map((a) => {
+        const id = `set-accent-${a.name}`;
+        const t = accentTokens(a.value);
+        return h("label", { class: `swatch-btn ${accent === a.value && !custom ? "on" : ""}`, for: id, title: a.name,
+          style: { "--sw-l": t["--accent-l"], "--sw-d": t["--accent-d"] } },
+          h("input", { type: "radio", id, name: "set-accent", checked: accent === a.value && !custom,
+            "aria-label": a.name, onchange: () => setSetting("accent", a.value === DEFAULT_ACCENT ? null : a.value) }));
+      }),
+      h("label", { class: `swatch-btn custom ${custom ? "on" : ""}`, for: "set-accent-custom", title: "Personnalisée" },
+        h("input", {
+          type: "color", id: "set-accent-custom", value: accent, "aria-label": "Couleur personnalisée",
+          // Live preview while dragging, saved when the picker closes.
+          oninput: (e) => {
+            const t = accentTokens(e.target.value);
+            document.documentElement.dataset.accent = "custom";
+            for (const [k, v] of Object.entries(t)) document.documentElement.style.setProperty(k, v);
+          },
+          onchange: (e) => setSetting("accent", e.target.value),
+        })),
+    ),
+    h("p", { class: "set-hint" }, "La couleur est ajustée automatiquement pour rester lisible en thème clair comme en sombre."),
+    h("div", { class: "accent-preview", "aria-hidden": "true" },
+      h("button", { type: "button", tabindex: "-1" }, "Bouton"),
+      h("button", { type: "button", class: "secondary", tabindex: "-1" }, "Secondaire"),
+      h("span", { class: "chip active" }, "Filtre"),
+      h("span", { class: "tag" }, "Étiquette"),
+      h("a", { href: "#/settings", tabindex: "-1", onclick: (e) => e.preventDefault() }, "Un lien")),
+  );
+}
 
+/** Police: the fonts installed on the device, or one typed by name. */
+function fontGroup(s) {
+  return h("div", { class: "set-group" },
+    h("h3", {}, "Police"),
+    h("div", { class: "font-grid", role: "radiogroup", "aria-label": "Police" },
+      [...FONTS, { value: "custom", label: "Autre…", stack: s.customFont ? `"${cleanFontName(s.customFont)}", system-ui` : null }].map((f) => {
+        const id = `set-font-${f.value}`;
+        return h("label", { class: `font-card ${s.font === f.value ? "on" : ""}`, for: id, style: f.stack ? { "font-family": f.stack } : undefined },
+          h("input", { type: "radio", id, name: "set-font", checked: s.font === f.value, onchange: () => setSetting("font", f.value) }),
+          h("span", { class: "font-sample", "aria-hidden": "true" }, "Aa"),
+          h("span", { class: "font-name" }, f.label));
+      })),
+    s.font === "custom"
+      ? row("Nom de la police", "Une police installée sur cet appareil (par exemple « Inter » ou « Lexend »).",
+          h("input", { id: "set-font-custom", type: "text", maxlength: 60, value: s.customFont, placeholder: "Inter",
+            onchange: (e) => setSetting("customFont", cleanFontName(e.target.value)) }), { id: "set-font-custom" })
+      : null,
+    h("p", { class: "set-hint" }, "Seules les polices installées sur l'appareil sont utilisées (rien n'est téléchargé) ; sinon la police du système les remplace."),
+  );
+}
+
+/** Lecture: text size, density, animations, colour-blind mode. */
+function readingGroup(s) {
+  return h("div", { class: "set-group" },
+    h("h3", {}, "Lecture"),
+    row("Taille du texte", null, segmented("text", s.textSize, [
+      { value: "small", label: "Petite" }, { value: "normal", label: "Normale" }, { value: "large", label: "Grande" },
+    ], (v) => setSetting("textSize", v))),
+    row("Densité", "Compacte et ultra-compacte affichent plus d'éléments à l'écran.", segmented("density", s.density, [
+      { value: "comfortable", label: "Confortable" }, { value: "compact", label: "Compacte" }, { value: "ultra", label: "Ultra" },
+    ], (v) => setSetting("density", v))),
+    row("Réduire les animations", "Désactive les transitions et effets de mouvement.",
+      toggle("set-motion", s.reduceMotion, (v) => setSetting("reduceMotion", v)), { id: "set-motion" }),
+    row("Mode daltonien", "Dans les emplois du temps : un motif par matière ou par personne, les noms toujours écrits, et des couleurs que les daltoniens distinguent.",
+      toggle("set-colorblind", s.colorblind, (v) => setSetting("colorblind", v)), { id: "set-colorblind" }),
+  );
+}
+
+function appearance(s) {
   return [
-    h("div", { class: "set-group" },
-      h("h3", {}, "Thème"),
-      h("div", { class: "theme-grid", role: "radiogroup", "aria-label": "Thème" },
-        themes.map((t) => {
-          const id = `set-theme-${t.value}`;
-          return h("label", { class: `theme-card ${s.theme === t.value ? "on" : ""}`, for: id },
-            h("input", { type: "radio", id, name: "set-theme", checked: s.theme === t.value, onchange: () => setSetting("theme", t.value) }),
-            h("span", { class: `theme-thumb ${t.value}`, "aria-hidden": "true" },
-              h("span", { class: "th-bar" }), h("span", { class: "th-line" }), h("span", { class: "th-line short" }), h("span", { class: "th-pill" })),
-            h("span", { class: "theme-name" }, t.label, t.hint ? h("span", { class: "set-hint" }, t.hint) : null));
-        })),
-    ),
-    h("div", { class: "set-group" },
-      h("h3", {}, "Couleur d'accent"),
-      h("div", { class: "swatches", role: "radiogroup", "aria-label": "Couleur d'accent" },
-        ACCENTS.map((a) => {
-          const id = `set-accent-${a.name}`;
-          const t = accentTokens(a.value);
-          return h("label", { class: `swatch-btn ${accent === a.value && !custom ? "on" : ""}`, for: id, title: a.name,
-            style: { "--sw-l": t["--accent-l"], "--sw-d": t["--accent-d"] } },
-            h("input", { type: "radio", id, name: "set-accent", checked: accent === a.value && !custom,
-              "aria-label": a.name, onchange: () => setSetting("accent", a.value === DEFAULT_ACCENT ? null : a.value) }));
-        }),
-        h("label", { class: `swatch-btn custom ${custom ? "on" : ""}`, for: "set-accent-custom", title: "Personnalisée" },
-          h("input", {
-            type: "color", id: "set-accent-custom", value: accent, "aria-label": "Couleur personnalisée",
-            // Live preview while dragging, saved when the picker closes.
-            oninput: (e) => {
-              const t = accentTokens(e.target.value);
-              document.documentElement.dataset.accent = "custom";
-              for (const [k, v] of Object.entries(t)) document.documentElement.style.setProperty(k, v);
-            },
-            onchange: (e) => setSetting("accent", e.target.value),
-          })),
-      ),
-      h("p", { class: "set-hint" }, "La couleur est ajustée automatiquement pour rester lisible en thème clair comme en sombre."),
-      h("div", { class: "accent-preview", "aria-hidden": "true" },
-        h("button", { type: "button", tabindex: "-1" }, "Bouton"),
-        h("button", { type: "button", class: "secondary", tabindex: "-1" }, "Secondaire"),
-        h("span", { class: "chip active" }, "Filtre"),
-        h("span", { class: "tag" }, "Étiquette"),
-        h("a", { href: "#/settings", tabindex: "-1", onclick: (e) => e.preventDefault() }, "Un lien")),
-    ),
-    h("div", { class: "set-group" },
-      h("h3", {}, "Police"),
-      h("div", { class: "font-grid", role: "radiogroup", "aria-label": "Police" },
-        [...FONTS, { value: "custom", label: "Autre…", stack: s.customFont ? `"${cleanFontName(s.customFont)}", system-ui` : null }].map((f) => {
-          const id = `set-font-${f.value}`;
-          return h("label", { class: `font-card ${s.font === f.value ? "on" : ""}`, for: id, style: f.stack ? { "font-family": f.stack } : undefined },
-            h("input", { type: "radio", id, name: "set-font", checked: s.font === f.value, onchange: () => setSetting("font", f.value) }),
-            h("span", { class: "font-sample", "aria-hidden": "true" }, "Aa"),
-            h("span", { class: "font-name" }, f.label));
-        })),
-      s.font === "custom"
-        ? row("Nom de la police", "Une police installée sur cet appareil (par exemple « Inter » ou « Lexend »).",
-            h("input", { id: "set-font-custom", type: "text", maxlength: 60, value: s.customFont, placeholder: "Inter",
-              onchange: (e) => setSetting("customFont", cleanFontName(e.target.value)) }), { id: "set-font-custom" })
-        : null,
-      h("p", { class: "set-hint" }, "Seules les polices installées sur l'appareil sont utilisées (rien n'est téléchargé) ; sinon la police du système les remplace."),
-    ),
-    h("div", { class: "set-group" },
-      h("h3", {}, "Lecture"),
-      row("Taille du texte", null, segmented("text", s.textSize, [
-        { value: "small", label: "Petite" }, { value: "normal", label: "Normale" }, { value: "large", label: "Grande" },
-      ], (v) => setSetting("textSize", v))),
-      row("Densité", "Compacte et ultra-compacte affichent plus d'éléments à l'écran.", segmented("density", s.density, [
-        { value: "comfortable", label: "Confortable" }, { value: "compact", label: "Compacte" }, { value: "ultra", label: "Ultra" },
-      ], (v) => setSetting("density", v))),
-      row("Réduire les animations", "Désactive les transitions et effets de mouvement.",
-        toggle("set-motion", s.reduceMotion, (v) => setSetting("reduceMotion", v)), { id: "set-motion" }),
-      row("Mode daltonien", "Dans les emplois du temps : un motif par matière ou par personne, les noms toujours écrits, et des couleurs que les daltoniens distinguent.",
-        toggle("set-colorblind", s.colorblind, (v) => setSetting("colorblind", v)), { id: "set-colorblind" }),
-    ),
+    themeGroup(s),
+    accentGroup(s),
+    fontGroup(s),
+    readingGroup(s),
     h("div", { class: "set-foot" },
       h("button", { type: "button", class: "secondary small-btn", onclick: () => resetSettings(["theme", "accent", "textSize", "density", "reduceMotion", "colorblind", "font", "customFont"]) },
         "Rétablir l'apparence par défaut")),
   ];
+}
+
+/** Under a tab's name: why it can't be hidden, or that a hidden one still works by its address. */
+function tabStatus(locked, hidden) {
+  if (locked) return h("span", { class: "set-hint" }, "Toujours visible");
+  if (hidden) return h("span", { class: "set-hint" }, "Masqué · reste accessible par son adresse");
+  return null;
 }
 
 function tabs(s) {
@@ -188,7 +214,7 @@ function tabs(s) {
     const li = h("li", { class: `tab-row ${hidden ? "off" : ""}`, "data-id": v.id },
       h("span", { class: "tab-grip", title: "Glisser pour réordonner", "aria-hidden": "true" }, "⋮⋮"),
       h("span", { class: "tab-name" }, v.title,
-        locked ? h("span", { class: "set-hint" }, "Toujours visible") : hidden ? h("span", { class: "set-hint" }, "Masqué · reste accessible par son adresse") : null),
+        tabStatus(locked, hidden)),
       h("span", { class: "tab-actions" },
         h("button", { type: "button", class: "icon-btn", id: `set-up-${v.id}`, disabled: i === 0, "aria-label": `Monter ${v.title}`, onclick: () => move(i, -1) }, "↑"),
         h("button", { type: "button", class: "icon-btn", id: `set-down-${v.id}`, disabled: i === views.length - 1, "aria-label": `Descendre ${v.title}`, onclick: () => move(i, 1) }, "↓"),
@@ -245,10 +271,31 @@ function tabs(s) {
         h("select", { id: "set-start", onchange: (e) => setSetting("startPage", e.target.value) },
           visible.map((v) => h("option", { value: v.id, selected: v.id === start }, v.title))),
         { id: "set-start" }),
+      autostartRow(),
     ),
     h("div", { class: "set-foot" },
       h("button", { type: "button", class: "secondary small-btn", onclick: () => resetSettings(["tabOrder", "hiddenTabs", "startPage"]) },
         "Rétablir les onglets par défaut")),
+  ];
+}
+
+// « Démarrer avec la session »: only where the server says it can (desktop app, Linux server).
+let autostartError = "";
+function autostartRow() {
+  const a = store.state?.autostart;
+  if (!a) return null;
+  return [
+    row("Démarrer avec la session", a.label,
+      toggle("set-autostart", a.enabled, async (on) => {
+        autostartError = "";
+        try {
+          await saveAutostart(on);
+        } catch (err) {
+          autostartError = `Impossible de changer ce réglage : ${err.message}`;
+        }
+        rerenderSettings();
+      }), { id: "set-autostart" }),
+    autostartError ? h("p", { class: "error-text small", role: "alert" }, autostartError) : null,
   ];
 }
 

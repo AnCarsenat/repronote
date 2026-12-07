@@ -18,6 +18,8 @@ export class LiveSession {
   private opening: Promise<pronote.SessionHandle> | null = null;
   private lock: Promise<unknown> = Promise.resolve();
   private presence: ReturnType<typeof setInterval> | null = null;
+  /** Bumped by reset(): a login started before it must not become the session after it. */
+  private generation = 0;
 
   /** Runs `fn` with a working session, one call at a time. */
   use<T>(fn: (session: pronote.SessionHandle) => Promise<T>, { interactive = false, url }: { interactive?: boolean; url?: string } = {}): Promise<T> {
@@ -61,6 +63,9 @@ export class LiveSession {
   async reset(): Promise<void> {
     const old = this.session;
     this.session = null;
+    this.generation++;
+    // A login still running (stuck past the time limit) is abandoned: the next call starts a new one.
+    this.opening = null;
     if (this.presence) clearInterval(this.presence);
     this.presence = null;
     if (old) await closeSession(old);
@@ -68,10 +73,19 @@ export class LiveSession {
 
   private async get(interactive: boolean, url?: string): Promise<pronote.SessionHandle> {
     if (this.session) return this.session;
-    this.opening ??= (interactive ? interactiveLogin(url) : getSession({ allowWindow: false })).finally(
-      () => (this.opening = null),
-    );
+    const generation = this.generation;
+    if (!this.opening) {
+      const opening: Promise<pronote.SessionHandle> = (interactive ? interactiveLogin(url) : getSession({ allowWindow: false })).finally(() => {
+        if (this.opening === opening) this.opening = null;
+      });
+      this.opening = opening;
+    }
     const session = await this.opening;
+    if (generation !== this.generation) {
+      // reset() ran meanwhile (time limit): this late session belongs to nobody; log it out.
+      await closeSession(session).catch(() => {});
+      throw new Error("Connexion abandonnée (délai dépassé).");
+    }
     this.session = session;
     this.startPresence(session);
     return session;

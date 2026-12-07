@@ -1,4 +1,4 @@
-import { h, formatAgo } from "./lib.js";
+import { h, formatAgo, takeKept } from "./lib.js";
 import { store, subscribe, refresh, syncNow, relogin, data } from "./state.js";
 import { subscribe as onSettings, orderedViews, isTabHidden, startView } from "./settings.js";
 import home from "./views/home.js";
@@ -199,7 +199,7 @@ function renderView() {
   const current = [...$("view").children];
   // Same nodes as on screen (e.g. a plugin's sandboxed frame): leave them, moving
   // them would reload the frame.
-  if (list.length !== current.length || list.some((n, i) => n !== current[i])) $("view").replaceChildren(...list);
+  if (list.length !== current.length || list.some((n, i) => n !== current[i])) replaceView(list);
   if (typing) {
     const el = document.getElementById(typing.id);
     if (el && el !== document.activeElement && typing.editable) {
@@ -215,6 +215,32 @@ function renderView() {
     }
   }
   window.scrollTo(0, y);
+}
+
+/**
+ * Puts the new view on screen. Frames from keepAlive() (lib.js) that are on
+ * screen are parked outside the view, then moved into their slot in the new
+ * view; moveBefore() moves without reloading them (Chromium 133+). Without it
+ * they are simply appended and reload, as before.
+ */
+let parking = null;
+function replaceView(list) {
+  const slots = list.flatMap((n) => (n instanceof Element ? [...(n.matches(".keep-slot:empty") ? [n] : []), ...n.querySelectorAll(".keep-slot:empty")] : []));
+  const moves = [];
+  for (const slot of slots) {
+    const node = takeKept(slot.dataset.keep);
+    if (!node) continue;
+    if (node.isConnected && "moveBefore" in Element.prototype) {
+      if (!parking) document.body.append((parking = h("div", { class: "keep-parking", "aria-hidden": "true" })));
+      parking.moveBefore(node, null);
+      moves.push([slot, node]);
+    } else slot.append(node);
+  }
+  $("view").replaceChildren(...list);
+  for (const [slot, node] of moves) {
+    if (slot.isConnected) slot.moveBefore(node, null);
+    else slot.append(node);
+  }
 }
 
 function render() {
