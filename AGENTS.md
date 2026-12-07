@@ -21,6 +21,11 @@ repronote is an alternative Pronote frontend: a local Node server that logs in t
    - No framework, no build step for the UI, few dependencies.
    - Every module starts with a comment saying what it is for. Comments explain *why*.
    - UI text is French; code, comments and docs for maintainers are English (user docs are French).
+   - Readable over clever (contributors asked for it, issue #15):
+     - Split a view's `render()` into one function per card/section (`personalInfoCard()`, `lockerCard()`…); `render()` just lists them. See `web/views/account.js`.
+     - Name magic numbers and strings: `FILE_KIND.LINK`, not `kind === 0`.
+     - No nested ternaries: use an `if`/`return` helper (e.g. `contactEmail()` in `account.js`). One level of `a ? b : null` is fine.
+   - **Keep useful comments** (issue #19): never delete a comment that states an assumption, a reason or a Pronote quirk, even when tidying code. Remove a comment only when it is wrong or just repeats the code.
 5. **Verify what you change, in the real UI** (see "Checks"), and say plainly what was and wasn't tested.
 
 ## Commands
@@ -68,6 +73,7 @@ Write throwaway test scripts in a scratch folder, not in the repo.
 - Static files are served only from `web/` (path normalisation check). Uploaded/generated content goes through `/api/download/:id` with `Content-Disposition: attachment`.
 - `cacheFromURL` only fetches URLs of the configured Pronote instance.
 - Webhook URLs must be https (or http to localhost).
+- The « Page web » widget (`web/widgets/embed.js`) frames only https pages, never our own origin, with no `allow-top-navigation`, and sends only the origin as referrer (`referrerpolicy="origin"`, no path). Keep those checks.
 - **Community plugins/widgets are untrusted code.** They run only in `web/plugins/sandbox.js`: their code in a Worker (no `location`, so it can't navigate the frame to leak data), the frame runs only our nonce'd bootstrap, which sanitizes the HTML they render. Never:
   - add `allow-same-origin` (or other sandbox flags);
   - run plugin code in the frame itself, or let rendered HTML keep scripts, `on…` attributes, `href`, forms, frames or external URLs;
@@ -98,7 +104,7 @@ Write throwaway test scripts in a scratch folder, not in the repo.
   - keep transient UI state in module variables;
   - give inputs a stable `id` so `app.js` can restore focus/caret;
   - debounce server saves (`state.js` keeps unsaved values across refreshes);
-  - never re-create an iframe you want to keep: return the same node.
+  - never re-create an iframe you want to keep: return the same node, wrapped in `keepAlive()` (`web/lib.js`) so the rebuild moves it without reloading it.
 - **CSS:**
   - `web/style.css` is one long file, and an unclosed `@media` block once made a whole section phone-only. Check braces after editing.
   - Later rules win: a generic `.segmented { display: … }` defined later overrode an earlier `.tt-span { display: none }`. Prefer more specific selectors to fix precedence.

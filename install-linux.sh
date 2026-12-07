@@ -116,7 +116,7 @@ fi
 
 # The file names contain the version: read them from the release (stable: the
 # latest release; dev: the rolling "dev" pre-release).
-if [[ "$channel" == "dev" ]]; then API_URL="https://api.github.com/repos/$REPO/releases/tags/dev"; else API_URL="https://api.github.com/repos/$REPO/releases/latest"; fi
+if [[ "$channel" == "dev" ]]; then API_URL="https://api.github.com/repos/$REPO/releases/tags/dev-build"; else API_URL="https://api.github.com/repos/$REPO/releases/latest"; fi
 RELEASE_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$API_URL")" || die "impossible de lire la dernière version sur GitHub."
 TAG="$(printf '%s' "$RELEASE_JSON" | grep -o '"tag_name": *"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/')"
 VERSION="$(printf '%s' "$RELEASE_JSON" | grep -o '"name": *"[^"]*"' | head -1 | grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+\(-dev\.[0-9]\+\)\?' || true)"
@@ -196,6 +196,8 @@ $chromium_line
 STATE="\${XDG_STATE_HOME:-\$HOME/.local/state}/repronote"
 # The server writes its pid here (also after restarting itself on an update).
 export REPRONOTE_PID_FILE="\$STATE/server.pid"
+# The server's « Démarrer avec la session » switch starts this launcher (--foreground) from systemd.
+export REPRONOTE_LAUNCHER="$SERVER_BIN"
 URL="http://localhost:\$PORT"
 mkdir -p "\$REPRONOTE_DATA_DIR" "\$STATE"
 running() { curl -fsS -o /dev/null "\$URL/api" 2>/dev/null; }
@@ -206,7 +208,7 @@ case "\${1:-}" in
     exit 0 ;;
   --update)
     # Same installer, same choices (server, channel); the server restarts after.
-    if [[ "\$REPRONOTE_CHANNEL" == dev ]]; then from=download/dev; flag=--dev; else from=latest/download; flag=; fi
+    if [[ "\$REPRONOTE_CHANNEL" == dev ]]; then from=download/dev-build; flag=--dev; else from=latest/download; flag=; fi
     curl -fsSL "https://github.com/$REPO/releases/\$from/install-linux.sh" | bash -s -- --server --no-autostart \$flag
     systemctl --user try-restart repronote.service 2>/dev/null || true
     exit 0 ;;

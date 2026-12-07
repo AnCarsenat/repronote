@@ -70,6 +70,68 @@ function updateWindow(u) {
   openUpdateWindow();
 }
 
+// ---- Right after an update: « repronote X est installé » ----
+//
+// With automatic install on (the default) the update installs and restarts at
+// once, so the window above never shows. The first time the page runs a new
+// version, show that version's notes instead (once; never on a first install).
+
+const LAST_VERSION = "repronote:last-version";
+let installedShown = false;
+
+/** `pending`: a newer version is out; its own window wins, just remember the version running now. */
+function installedWindow(pending) {
+  const st = store.state;
+  const current = st?.version?.current;
+  if (installedShown || !current || windowBody?.isConnected) return;
+  let last = null;
+  try {
+    last = localStorage.getItem(LAST_VERSION);
+    // First run (nothing to announce) or an update still to install: remember this version.
+    if (!last || pending) localStorage.setItem(LAST_VERSION, current);
+  } catch {
+    return;
+  }
+  if (!last || last === current || pending) return;
+  // The notes come with the update check; wait for them (next render) if not there yet.
+  const notes = st.update?.changes?.find((c) => c.version === current);
+  if (!notes) return;
+  installedShown = true;
+  try {
+    localStorage.setItem(LAST_VERSION, current);
+  } catch {}
+  notesWindow(`repronote ${current} est installé`,
+    h("p", { class: "good-text" }, `Mise à jour terminée (vous aviez la version ${last}). Vos données sont conservées.`), notes, "C'est parti");
+}
+
+/** A window with one version's notes and a button that closes it. */
+function notesWindow(title, intro, change, buttonText) {
+  windowBody = h("div", { class: "update-window" });
+  const close = openModal(title, windowBody);
+  windowBody.replaceChildren(...[
+    intro,
+    h("div", { class: "update-changes", tabindex: "0", "aria-label": "Ce qui change" },
+      h("section", {}, h("h3", {}, `Nouveautés de la version ${change.version}`), renderNotes(change.notes))),
+    h("button", { type: "button", class: "big-btn", onclick: close }, buttonText),
+  ].filter(Boolean));
+}
+
+const RELEASES_PAGE = "https://github.com/AnCarsenat/repronote/releases";
+
+/**
+ * Réglages → À propos « Quoi de neuf » : the notes of the version running now.
+ * They come with the update check; without them (checks off, or a newer
+ * version is out so the check kept that one), the button opens GitHub instead.
+ */
+function whatsNewButton() {
+  const current = store.state?.version?.current;
+  const notes = store.state?.update?.changes?.find((c) => c.version === current);
+  if (!notes) return h("a", { class: "button secondary small-btn", href: RELEASES_PAGE, target: "_blank", rel: "noreferrer" }, "Quoi de neuf ? ↗");
+  return h("button", { type: "button", class: "secondary small-btn", onclick: () => {
+    if (!windowBody?.isConnected) notesWindow(`Nouveautés de repronote ${current}`, null, notes, "Fermer");
+  } }, "Quoi de neuf ?");
+}
+
 export function openUpdateWindow() {
   const u = store.state?.update;
   if (!u?.latest) return;
@@ -186,10 +248,29 @@ function inline(text) {
 const loadedVersion = () => store.state?.version?.current;
 let firstVersion = null;
 let polling = null;
+// The server checks GitHub when it starts, often while the page is already
+// open: refresh a few times early (local requests only) instead of waiting
+// for the page's minute tick, so the update window shows within seconds.
+let earlyRefreshes = false;
+function refreshEarly() {
+  if (earlyRefreshes || store.state?.updateSettings?.enabled === false) return;
+  earlyRefreshes = true;
+  for (const ms of [4_000, 10_000, 20_000, 40_000]) {
+    setTimeout(() => {
+      if (!store.state?.update?.newer) refresh().catch(() => {});
+    }, ms);
+  }
+}
+
 export function watchUpdate() {
+  if (store.state) refreshEarly();
   const v = loadedVersion();
   if (v && !firstVersion) firstVersion = v;
   if (v && firstVersion && v !== firstVersion) location.reload();
+  // The window opens whatever the banner shows (a sync error must not hide it).
+  const u = store.state?.update;
+  installedWindow(Boolean(u?.newer && u.latest));
+  if (u?.newer && u.latest) updateWindow(u);
   if (busy(store.state?.update) && !polling) {
     polling = setTimeout(async () => {
       polling = null;
@@ -203,7 +284,6 @@ export function updateBanner() {
   const u = store.state?.update;
   watchUpdate();
   if (!u?.newer || !u.latest) return null;
-  updateWindow(u);
   const doing = installText(u);
   if (busy(u)) return [h("span", {}, doing)];
   if (dismissed() === u.latest) return null;
@@ -259,7 +339,8 @@ export function updateSettingsBlock(row, toggle, rerender) {
 
   return h("div", { class: "set-group" },
     h("h3", {}, "Mises à jour"),
-    row("Version installée", `${v.platform}${v.channel === "dev" ? " · version de développement" : ""}`, h("strong", {}, v.current)),
+    row("Version installée", `${v.platform}${v.channel === "dev" ? " · version de développement" : ""}`,
+      h("span", { class: "sh-actions" }, h("strong", {}, v.current), whatsNewButton())),
     row("Canal", "Stable : les versions publiées. Dev : la version en cours de développement, mise à jour plus souvent, parfois instable.",
       h("div", { class: "segmented", role: "radiogroup", "aria-label": "Canal" },
         [["stable", "Stable"], ["dev", "Dev"]].map(([value, label]) =>

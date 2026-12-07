@@ -1188,3 +1188,24 @@ button.seg:focus-visible, a.seg:focus-visible { outline: 2px solid var(--accent)
 .big-btn, a.button.big-btn { display: block; width: 100%; padding: 12px 16px; font-size: 1.05rem; font-weight: 650; text-align: center; border-radius: 10px; box-sizing: border-box; }
 .update-window .copy-row .big-btn { flex: 1 1 200px; }
 .update-window .copy-row pre { flex: 1 1 100%; margin: 0; }
+
+/* ---- Widget « Cours du jour » ---- */
+.day-widget .day-nav { display: flex; align-items: center; gap: 4px; margin-bottom: 2px; }
+.day-widget .day-nav .day { margin: 0; flex: 1; text-align: center; }
+.day-widget .day-nav .icon-btn:disabled { opacity: 0.3; cursor: default; }
+.day-widget .day-summary { text-align: center; margin: 0 0 6px; }
+.list > li.day-break { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0 4px 54px; font-size: 0.82rem; color: var(--muted); border-top-style: dashed; }
+/* Dotted line in the time column: the longer the break, the longer the line (height set in day.js). */
+.list > li.day-break::before { content: ""; position: absolute; left: 20px; top: 6px; bottom: 6px; border-left: 2px dotted var(--muted); opacity: 0.6; }
+.list > li.day-break.long { background: repeating-linear-gradient(135deg, transparent 0 8px, var(--accent-soft) 8px 10px); border-radius: 6px; }
+.list > li.day-break.long span:first-child { font-weight: 600; color: var(--text); }
+.list > li.day-break + li { border-top-style: dashed; }
+.list > li.day-break.current { color: var(--accent); font-weight: 600; }
+.list > li.day-break.current span:first-child::before { content: "● maintenant · "; }
+
+/* ---- Widget « Page web » ---- */
+.embed-frame { display: block; width: 100%; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.embed-frame.video { height: auto; aspect-ratio: 16 / 9; }
+.embed-foot { margin: 6px 0 0; }
+/* Frames waiting to move into the rebuilt view (app.js): off screen, still loaded. */
+.keep-parking { position: fixed; left: -10000px; top: 0; width: 1px; height: 1px; overflow: hidden; }

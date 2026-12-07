@@ -6,7 +6,7 @@
 //   description  one line for the gallery
 //   needs        snapshot kinds it reads ("homework", "timetable", "grades", "user", "holidays")
 //   defaults     default settings
-//   settings     fields for the gear panel: { key, label, type: "number" | "boolean" | "select",
+//   settings     fields for the gear panel: { key, label, type: "number" | "boolean" | "select" | "text",
 //                min?, max?, options?: [{ value, label }] }
 //   render(data, settings, ctx)  returns DOM node(s), built with h() from ../lib.js.
 //                ctx: { id, save(patch) } — save() stores settings without re-rendering.
@@ -20,9 +20,10 @@ import tests from "./tests.js";
 import workload from "./workload.js";
 import recentGrades from "./recent-grades.js";
 import note from "./note.js";
+import embed from "./embed.js";
 import { installedWidgetTypes } from "../plugins/github.js";
 
-export const builtinWidgetTypes = [now, day, todo, tests, workload, recentGrades, note];
+export const builtinWidgetTypes = [now, day, todo, tests, workload, recentGrades, note, embed];
 /** Built-in widgets, then the ones installed from GitHub ("gh:<id>"). */
 export const widgetTypes = () => [...builtinWidgetTypes, ...installedWidgetTypes()];
 export const widgetType = (type) => widgetTypes().find((w) => w.type === type);

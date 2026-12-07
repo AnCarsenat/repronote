@@ -123,8 +123,14 @@ export function subjectColor(c) {
 // ---- Grades ----
 
 // GradeValue.kind 0 = a real number; the other kinds are statuses.
+const GRADE_KIND_NUMBER = 0;
 const GRADE_STATUS = { 1: "Abs.", 2: "Disp.", 3: "N.Not.", 4: "Inapte", 5: "N.Rendu", 6: "Abs. 0", 7: "N.Rendu 0", 8: "Félic." };
-export const isNumber = (v) => v && v.kind === 0 && Number.isFinite(v.points);
+export const isNumber = (v) => v && v.kind === GRADE_KIND_NUMBER && Number.isFinite(v.points);
+
+// ---- Files ----
+
+/** Pronote's kinds of attachments and documents: a web link, or a file to download. */
+export const FILE_KIND = { LINK: 0, FILE: 1 };
 export const gradeText = (v) => (!v ? "–" : isNumber(v) ? fmtNum(v.points) : GRADE_STATUS[v.kind] ?? "?");
 export const fmtNum = (n, digits = 2) =>
   Number.isFinite(n) ? n.toLocaleString("fr-FR", { maximumFractionDigits: digits }) : "–";
@@ -217,6 +223,28 @@ export function overallAverage(subjects, settings = {}) {
     }
   }
   return den > 0 ? Math.min(20, (num + bonus) / den) : null;
+}
+
+// ---- Frames that must not reload ----
+//
+// A frame (embed, GitHub widget) reloads whenever it leaves the page, and views
+// are rebuilt from scratch every minute. keepAlive() wraps such a node in a
+// slot; when the node is already on screen, the new slot stays empty and
+// app.js moves the live node into it with moveBefore(), which keeps it loaded.
+const kept = new Map(); // slot key -> node on screen, waiting for its new slot
+
+export function keepAlive(key, node) {
+  const slot = h("div", { class: "keep-slot", "data-keep": key });
+  if (node.isConnected) kept.set(key, node);
+  else slot.append(node);
+  return slot;
+}
+
+/** The node waiting for the empty slot `key` (app.js), once. */
+export function takeKept(key) {
+  const node = kept.get(key);
+  kept.delete(key);
+  return node;
 }
 
 // ---- Small UI pieces ----

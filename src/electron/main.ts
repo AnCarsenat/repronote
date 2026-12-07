@@ -27,6 +27,12 @@ const { setUpdateInstaller } = await import("../core/updates.ts");
 const { desktopInstaller } = await import("./update.ts");
 setUpdateInstaller(desktopInstaller);
 
+// « Démarrer avec la session » (Réglages): login item / ~/.config/autostart.
+const { setAutostart } = await import("../core/autostart.ts");
+const { desktopAutostart } = await import("./autostart.ts");
+const startup = desktopAutostart();
+setAutostart(startup);
+
 const { setBrowserDriver } = await import("../core/browser-driver.ts");
 const { electronDriver } = await import("./electron-driver.ts");
 setBrowserDriver(electronDriver);
@@ -68,6 +74,8 @@ async function start() {
   createWindow();
   // Linux AppImage: show up in the applications menu (src/electron/app-menu.ts).
   if (process.env.APPIMAGE) void import("./app-menu.ts").then((m) => m.addAppImageToMenu());
+  // The AppImage may have moved since autostart was turned on: point it at this copy.
+  if (process.env.APPIMAGE && startup?.enabled()) void startup.set(true).catch(() => {});
 }
 
 function createWindow() {

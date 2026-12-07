@@ -1,5 +1,5 @@
 // Pieces reused by several views and widgets.
-import { h, subjectName, htmlToText, formatTime, formatDay, classTitle, subjectColor, looksLikeTest, sameDay, homeworkList } from "./lib.js";
+import { h, FILE_KIND, subjectName, htmlToText, formatTime, formatDay, classTitle, subjectColor, looksLikeTest, sameDay, homeworkList } from "./lib.js";
 import { setHomeworkDone, data as currentData, store } from "./state.js";
 
 /**
@@ -10,7 +10,7 @@ import { setHomeworkDone, data as currentData, store } from "./state.js";
 const decodeEntities = (t) => new DOMParser().parseFromString(String(t ?? ""), "text/html").documentElement.textContent;
 
 export function fileLink(f, label = `📎 ${decodeEntities(f.name)}`) {
-  if (f.kind === 0) return h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, `🔗 ${decodeEntities(f.name)}`);
+  if (f.kind === FILE_KIND.LINK) return h("a", { href: f.url, target: "_blank", rel: "noreferrer" }, `🔗 ${decodeEntities(f.name)}`);
   const href = `/api/file?id=${encodeURIComponent(f.id)}&n=${encodeURIComponent(f.name)}&u=${encodeURIComponent(f.url ?? "")}`;
   return h("a", { href, target: "_blank", rel: "noreferrer" }, label);
 }

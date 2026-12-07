@@ -20,7 +20,14 @@ const svgIcon = (d, width = 1.8) => {
 const GEAR = "M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4L10.7 6a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.3 2.5h4l.3-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM13 15a3 3 0 1 1 0-6 3 3 0 0 1 0 6z";
 const GRIP = "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01";
 
-const visibleCols = () => (window.innerWidth >= 1100 ? 3 : window.innerWidth >= 720 ? 2 : 1);
+/** Widget columns that fit the window: 3 on wide screens, 2 on tablets, 1 on phones. */
+const WIDE_SCREEN_PX = 1100;
+const TABLET_PX = 720;
+function visibleCols() {
+  if (window.innerWidth >= WIDE_SCREEN_PX) return 3;
+  if (window.innerWidth >= TABLET_PX) return 2;
+  return 1;
+}
 const newId = (type) => `${type}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
 function layout() {
@@ -91,27 +98,7 @@ function settingsPanel(w, rerender) {
       target.settings = { ...(target.settings ?? {}), [key]: value };
     });
 
-  const field = (f) => {
-    const id = `${w.id}-${f.key}`;
-    if (f.type === "boolean") {
-      return h("label", { class: "field check", for: id },
-        h("input", { id, type: "checkbox", checked: Boolean(values[f.key]), onchange: (e) => set(f.key, e.target.checked) }), f.label);
-    }
-    if (f.type === "text") {
-      return h("label", { class: "field", for: id }, h("span", {}, f.label),
-        h("input", { id, type: "text", maxlength: f.max ?? 60, placeholder: f.placeholder ?? "", value: String(values[f.key] ?? ""), onchange: (e) => set(f.key, e.target.value.trim()) }));
-    }
-    if (f.type === "select") {
-      return h("label", { class: "field", for: id }, h("span", {}, f.label),
-        h("select", { id, onchange: (e) => set(f.key, e.target.value) },
-          f.options.map((o) => h("option", { value: o.value, selected: o.value === values[f.key] }, o.label))));
-    }
-    return h("label", { class: "field", for: id }, h("span", {}, f.label),
-      h("input", {
-        id, type: "number", min: f.min, max: f.max, value: String(values[f.key]),
-        onchange: (e) => set(f.key, Math.min(f.max ?? Infinity, Math.max(f.min ?? -Infinity, Number(e.target.value) || type.defaults[f.key]))),
-      }));
-  };
+  const field = (f) => settingField(w, f, values, set, type);
 
   // Move within the column (keyboard/touch alternative to dragging).
   const move = (delta) =>
@@ -124,23 +111,13 @@ function settingsPanel(w, rerender) {
       const b = list.findIndex((x) => x.id === swapWith.id);
       [list[a], list[b]] = [list[b], list[a]];
     });
+  const change = (key, value) => update((list) => (list.find((x) => x.id === w.id)[key] = value));
 
   return h("div", { class: "widget-settings" },
     type.settings?.length ? type.settings.map(field) : null,
-    h("label", { class: "field", for: `${w.id}-size` }, h("span", {}, "Largeur"),
-      h("select", { id: `${w.id}-size`, onchange: (e) => update((list) => (list.find((x) => x.id === w.id).size = e.target.value)) },
-        h("option", { value: "normal", selected: w.size !== "wide" }, "Une colonne"),
-        h("option", { value: "wide", selected: w.size === "wide" }, "Toute la largeur"))),
-    h("label", { class: "field", for: `${w.id}-height` }, h("span", {}, "Hauteur"),
-      h("select", { id: `${w.id}-height`, onchange: (e) => update((list) => (list.find((x) => x.id === w.id).maxHeight = Number(e.target.value) || null)) },
-        [["", "Automatique"], ["260", "Petite (défilement)"], ["420", "Moyenne (défilement)"], ["620", "Grande (défilement)"]].map(([v, label]) =>
-          h("option", { value: v, selected: String(w.maxHeight ?? "") === v }, label)))),
-    w.size !== "wide" && visibleCols() > 1
-      ? h("label", { class: "field", for: `${w.id}-col` }, h("span", {}, "Colonne"),
-          h("select", { id: `${w.id}-col`, onchange: (e) => update((list) => (list.find((x) => x.id === w.id).col = Number(e.target.value))) },
-            ["Gauche", "Milieu", "Droite"].slice(0, visibleCols()).map((label, c) =>
-              h("option", { value: String(c), selected: Math.min(w.col, visibleCols() - 1) === c }, label))))
-      : null,
+    sizeField(w, change),
+    heightField(w, change),
+    columnField(w, change),
     h("div", { class: "settings-actions" },
       h("button", { type: "button", class: "secondary small-btn", onclick: () => move(-1), "aria-label": "Monter" }, "↑"),
       h("button", { type: "button", class: "secondary small-btn", onclick: () => move(1), "aria-label": "Descendre" }, "↓"),
@@ -153,7 +130,63 @@ function settingsPanel(w, rerender) {
   );
 }
 
+/** One setting declared by the widget type (boolean, text, select or number). */
+function settingField(w, f, values, set, type) {
+  const id = `${w.id}-${f.key}`;
+  if (f.type === "boolean") {
+    return h("label", { class: "field check", for: id },
+      h("input", { id, type: "checkbox", checked: Boolean(values[f.key]), onchange: (e) => set(f.key, e.target.checked) }), f.label);
+  }
+  if (f.type === "text") {
+    return h("label", { class: "field", for: id }, h("span", {}, f.label),
+      h("input", { id, type: "text", maxlength: f.max ?? 60, placeholder: f.placeholder ?? "", value: String(values[f.key] ?? ""), onchange: (e) => set(f.key, e.target.value.trim()) }));
+  }
+  if (f.type === "select") {
+    return h("label", { class: "field", for: id }, h("span", {}, f.label),
+      h("select", { id, onchange: (e) => set(f.key, e.target.value) },
+        f.options.map((o) => h("option", { value: o.value, selected: o.value === values[f.key] }, o.label))));
+  }
+  return h("label", { class: "field", for: id }, h("span", {}, f.label),
+    h("input", {
+      id, type: "number", min: f.min, max: f.max, value: String(values[f.key]),
+      onchange: (e) => set(f.key, Math.min(f.max ?? Infinity, Math.max(f.min ?? -Infinity, Number(e.target.value) || type.defaults[f.key]))),
+    }));
+}
+
+function sizeField(w, change) {
+  return h("label", { class: "field", for: `${w.id}-size` }, h("span", {}, "Largeur"),
+    h("select", { id: `${w.id}-size`, onchange: (e) => change("size", e.target.value) },
+      h("option", { value: "normal", selected: w.size !== "wide" }, "Une colonne"),
+      h("option", { value: "wide", selected: w.size === "wide" }, "Toute la largeur")));
+}
+
+/** Max height in px ("" = automatic); a scroll bar appears inside the widget past it. */
+const HEIGHTS = [["", "Automatique"], ["260", "Petite (défilement)"], ["420", "Moyenne (défilement)"], ["620", "Grande (défilement)"]];
+function heightField(w, change) {
+  return h("label", { class: "field", for: `${w.id}-height` }, h("span", {}, "Hauteur"),
+    h("select", { id: `${w.id}-height`, onchange: (e) => change("maxHeight", Number(e.target.value) || null) },
+      HEIGHTS.map(([v, label]) => h("option", { value: v, selected: String(w.maxHeight ?? "") === v }, label))));
+}
+
+/** Which column (only for one-column widgets, when the screen shows several). */
+function columnField(w, change) {
+  if (w.size === "wide" || visibleCols() <= 1) return null;
+  return h("label", { class: "field", for: `${w.id}-col` }, h("span", {}, "Colonne"),
+    h("select", { id: `${w.id}-col`, onchange: (e) => change("col", Number(e.target.value)) },
+      ["Gauche", "Milieu", "Droite"].slice(0, visibleCols()).map((label, c) =>
+        h("option", { value: String(c), selected: Math.min(w.col, visibleCols() - 1) === c }, label))));
+}
+
 // ---- Drag and drop between and within columns ----
+
+/** Near the top or bottom edge while dragging, the page scrolls that way (pixels per frame). */
+const EDGE_PX = 70;
+const EDGE_SCROLL_STEP = 12;
+function edgeScroll(y) {
+  if (y < EDGE_PX) return -EDGE_SCROLL_STEP;
+  if (y > innerHeight - EDGE_PX) return EDGE_SCROLL_STEP;
+  return 0;
+}
 
 /** Touch dragging: the card follows the finger; dropped where the finger is lifted. */
 function touchDrag(e, el, w) {
@@ -169,7 +202,7 @@ function touchDrag(e, el, w) {
 
   const move = (ev) => {
     el.style.transform = `translate(${ev.clientX - start.x}px, ${ev.clientY - start.y}px)`;
-    scroll = ev.clientY < 70 ? -12 : ev.clientY > innerHeight - 70 ? 12 : 0;
+    scroll = edgeScroll(ev.clientY);
     el.style.pointerEvents = "none";
     const under = document.elementFromPoint(ev.clientX, ev.clientY);
     el.style.pointerEvents = "";
@@ -217,7 +250,8 @@ function dropAt(col, targetId, before) {
     const [item] = list.splice(list.findIndex((x) => x.id === moving), 1);
     item.col = col;
     const target = targetId && list.find((x) => x.id === targetId);
-    item.size = target?.size === "wide" ? "wide" : targetId ? "normal" : "normal";
+    // Dropped next to a full-width widget: become full-width too; otherwise one column.
+    item.size = target?.size === "wide" ? "wide" : "normal";
     if (targetId) {
       let to = list.findIndex((x) => x.id === targetId);
       if (!before) to += 1;

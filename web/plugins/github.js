@@ -4,7 +4,7 @@
 // the home screen). Installing pins the code at the current commit (updating
 // is an explicit click) and keeps it on the local server; it then runs in a
 // sandbox (sandbox.js) with only the data it asked for.
-import { h, emptyState, formatAgo } from "../lib.js";
+import { h, emptyState, formatAgo, keepAlive } from "../lib.js";
 import { store, pluginData, savePluginData, saveLayout, downloadFile, data as currentData } from "../state.js";
 import { PERMISSIONS, createSandbox, grantedData } from "./sandbox.js";
 
@@ -54,7 +54,8 @@ export function installedWidgetTypes() {
     defaults: {},
     settings: [],
     github: meta,
-    render: (_data, _settings, ctx) => sandboxFor(meta, `${meta.id}:${ctx?.id ?? "x"}`).box.frame,
+    // keepAlive: the home screen is rebuilt every minute; the frame must not reload each time.
+    render: (_data, _settings, ctx) => keepAlive(`gh:${meta.id}:${ctx?.id ?? "x"}`, sandboxFor(meta, `${meta.id}:${ctx?.id ?? "x"}`).box.frame),
   }));
 }
 

@@ -9,7 +9,9 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as pronote from "@blockshub/pawnote-lts";
 import { InteractiveLoginRequired } from "./core/auth.ts";
-import { loadConfig } from "./core/config.ts";
+import { DATA_DIR, loadConfig } from "./core/config.ts";
+import { autostart, setAutostart, systemdAutostart } from "./core/autostart.ts";
+import { logToFile } from "./core/log-file.ts";
 import { setKnownNews } from "./core/browser-session.ts";
 import { LiveSession } from "./core/live-session.ts";
 import { Store, type SyncStatus } from "./store/store.ts";
@@ -52,6 +54,7 @@ const API_INDEX = {
     { method: "GET", path: "/api/export", description: "All data as one JSON file." },
     { method: "POST", path: "/api/update/check", description: "Check GitHub for a newer version now. Returns the result (also in /api/state under update)." },
     { method: "PUT", path: "/api/update/settings", body: "{ enabled: boolean, channel: 'stable'|'dev', auto?: boolean }", description: "Update checks, release channel, and automatic installation." },
+    { method: "PUT", path: "/api/autostart", body: "{ enabled: boolean }", description: "Start repronote when the user logs in (desktop app: login item; Linux server: systemd user service). /api/state.autostart is null where it isn't possible." },
     { method: "POST", path: "/api/update/install", description: "Download (checked against GitHub's SHA-256) and install the newer version found, then restart. Data is kept." },
     { method: "GET", path: "/api/documents.zip", description: "Every document (report cards, casier, homework and news attachments) in one ZIP file." },
     { method: "PUT", path: "/api/plugins/:id", body: "any JSON (max 3 MB)", description: "Data saved by a plugin (e.g. friends' timetables). Returned in /api/state under plugins." },
@@ -64,6 +67,9 @@ const SYNC_EVERY_MS = 30 * 60_000;
 const WEB_DIR = fileURLToPath(new URL("../web/", import.meta.url));
 
 const CORE_KINDS = ["user", "homework", "timetable", "grades", "pending"];
+
+// Keep a log in the data folder (no terminal for the desktop app, Android, background servers).
+logToFile();
 
 // A long-running local server: a stray rejected promise (a library timer, a
 // late network error) must be logged, not stop the server for good.
@@ -309,6 +315,16 @@ async function readJson(req: IncomingMessage): Promise<any> {
   return body ? JSON.parse(body) : {};
 }
 
+function autostartState() {
+  const a = autostart();
+  if (!a) return null;
+  try {
+    return { enabled: a.enabled(), label: a.label };
+  } catch {
+    return null;
+  }
+}
+
 const state = () => ({
   syncing: syncing !== null,
   connected: live.isOpen,
@@ -324,6 +340,9 @@ const state = () => ({
   version: { current: VERSION, channel: CHANNEL, platform: PLATFORM },
   update: lastUpdateInfo(store),
   updateSettings: updateSettings(store),
+  /** Where everything is kept on this device, shown in « Mes données ». */
+  dataDir: DATA_DIR,
+  autostart: autostartState(),
   pronoteURL: pronoteURL,
   data: store.all(),
 });
@@ -613,6 +632,18 @@ const server = createServer(async (req, res) => {
     if (url.pathname === "/api/update/check" && req.method === "POST") {
       return json(res, await checkForUpdates(store, { force: true }));
     }
+    if (url.pathname === "/api/autostart" && req.method === "PUT") {
+      const value = await readJson(req);
+      const a = autostart();
+      if (!a) return json(res, { error: "Pas disponible sur cet appareil." }, 404);
+      if (typeof value?.enabled !== "boolean") return json(res, { error: "Invalid settings" }, 400);
+      try {
+        await a.set(value.enabled);
+      } catch (err) {
+        return json(res, { error: err instanceof Error ? err.message : String(err) }, 500);
+      }
+      return json(res, state());
+    }
     if (url.pathname === "/api/update/settings" && req.method === "PUT") {
       const value = await readJson(req);
       if (typeof value?.enabled !== "boolean" || !["stable", "dev"].includes(value?.channel)) return json(res, { error: "Invalid settings" }, 400);
@@ -721,7 +752,10 @@ export function startServer({ port = PORT, host = HOST } = {}): Promise<{ port: 
         },
       };
       // The standalone server updates itself; the desktop and Android apps set their own installer.
-      if (PLATFORM === "server" || PLATFORM === "server-installed") setUpdateInstaller(serverInstaller(handle.stop));
+      if (PLATFORM === "server" || PLATFORM === "server-installed") {
+        setUpdateInstaller(serverInstaller(handle.stop));
+        if (!autostart()) setAutostart(systemdAutostart());
+      }
       if (process.env.REPRONOTE_PID_FILE) void writeFile(process.env.REPRONOTE_PID_FILE, `${process.pid}\n`).catch(() => {});
       resolve(handle);
     });
