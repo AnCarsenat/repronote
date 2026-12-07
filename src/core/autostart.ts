@@ -1,22 +1,36 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
+import { DATA_DIR } from "./config.ts";
 
 /**
- * « Démarrer avec la session »: start repronote when the user logs in, so
- * notifications and webhooks keep working without opening it by hand.
+ * « Lancement automatique » (Réglages → Démarrage): start repronote by itself,
+ * so notifications and webhooks keep working without opening it by hand.
+ *
+ * Modes:
+ * - "login": when the user opens their session (every shell that supports it);
+ * - "boot": when the computer starts, even before anyone logs in (standalone
+ *   server on Linux only: systemd user service + `loginctl enable-linger`).
  *
  * Each shell registers how it does it (setAutostart): the desktop app uses
  * Electron's login items or a ~/.config/autostart entry (src/electron/autostart.ts);
  * the standalone server on Linux uses a systemd user service (below), the same
- * one install-linux.sh --autostart creates. Elsewhere the setting is hidden.
+ * one install-linux.sh --autostart creates. Elsewhere the setting says it isn't available.
  */
+export type AutostartMode = "off" | "login" | "boot";
+export const AUTOSTART_MODES: readonly AutostartMode[] = ["off", "login", "boot"];
+
 export type Autostart = {
-  /** Is it on now? (cheap: called for every /api/state) */
-  enabled(): boolean;
-  set(on: boolean): Promise<void>;
+  /** The modes this shell can do, besides "off". */
+  modes: AutostartMode[];
+  /** The mode now (cheap: called for every /api/state). */
+  mode(): AutostartMode;
+  /** minimized: open the window minimized when started automatically (desktop app only). */
+  set(mode: AutostartMode, options?: { minimized?: boolean }): Promise<void>;
+  /** Desktop app: is the window opened minimized? null where there is no window. */
+  minimized(): boolean | null;
   /** What starts, in words, for the settings page. */
   label: string;
 };
@@ -72,26 +86,54 @@ function systemctl(...args: string[]): void {
   if (r.status !== 0) throw new Error((r.stderr || r.error?.message || `systemctl ${args.join(" ")} a échoué`).trim());
 }
 
+/** Linger = the user's systemd starts at boot, without a login (that's what makes "boot" work). */
+const lingering = () => existsSync(join("/var/lib/systemd/linger", userInfo().username));
+/** We turned linger on ourselves: only then do we turn it off again (the user may need it for something else). */
+const lingerFlag = () => join(DATA_DIR, "autostart-linger");
+
+function loginctl(on: boolean): void {
+  const r = spawnSync("loginctl", [on ? "enable-linger" : "disable-linger"], { encoding: "utf8", timeout: 15_000 });
+  if (r.status !== 0) {
+    const why = (r.stderr || r.error?.message || "").trim();
+    throw new Error(on ? `Le démarrage avec l'ordinateur n'a pas été autorisé (loginctl enable-linger${why ? ` : ${why}` : ""}).` : why || "loginctl disable-linger a échoué");
+  }
+}
+
 /** The systemd version for the standalone server, or null where it can't work (no systemd, not Linux). */
 export function systemdAutostart(): Autostart | null {
   if (process.platform !== "linux") return null;
   if (spawnSync("systemctl", ["--user", "--version"], { stdio: "ignore", timeout: 5_000 }).status !== 0) return null;
+  const enabled = () => existsSync(enabledLink());
   return {
-    label: "Démarre le serveur repronote quand vous ouvrez votre session (notifications et webhooks même navigateur fermé).",
-    enabled: () => existsSync(enabledLink()),
-    async set(on) {
-      if (on) {
+    label: "Démarre le serveur repronote tout seul : notifications et webhooks même navigateur fermé.",
+    modes: ["login", "boot"],
+    mode() {
+      if (!enabled()) return "off";
+      return lingering() ? "boot" : "login";
+    },
+    minimized: () => null,
+    async set(mode) {
+      if (mode !== "off") {
         const ours = !existsSync(unitPath()) || readFileSync(unitPath(), "utf8").startsWith(MARKER);
         if (ours) {
           await mkdir(join(configHome(), "systemd", "user"), { recursive: true });
           await writeFile(unitPath(), unitText());
           systemctl("daemon-reload");
         }
-        // Not --now: this server is already running and holds the port; next login, systemd starts it.
+        // Not --now: this server is already running and holds the port; next login (or boot), systemd starts it.
         systemctl("enable", UNIT_NAME);
       } else {
         // Not --now either: turning it off must not stop the server the user is looking at.
         systemctl("disable", UNIT_NAME);
+      }
+      if (mode === "boot" && !lingering()) {
+        loginctl(true);
+        await writeFile(lingerFlag(), "linger enabled by repronote\n");
+      } else if (mode !== "boot" && existsSync(lingerFlag())) {
+        // Only undo what we did. Linger the user set up themselves stays on (repronote then
+        // still starts at boot: that's their system setting, the page shows "boot").
+        await rm(lingerFlag(), { force: true });
+        if (lingering()) loginctl(false);
       }
     },
   };

@@ -68,6 +68,7 @@ const svg = (d) => {
 const ICONS = {
   appearance: "M12 3a9 9 0 1 0 0 18c1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4.2-4-7.6-9-7.6zM7.5 12.5h.01M9.5 8h.01M14.5 8h.01M17 11.5h.01",
   tabs: "M4 6h16M4 12h16M4 18h10",
+  startup: "M12 3v8M7.1 6.6a7 7 0 1 0 9.8 0",
   home: "M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z",
   data: "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
   notifications: "M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0",
@@ -256,8 +257,6 @@ function tabs(s) {
     return li;
   });
 
-  const visible = views.filter((v) => !isTabHidden(v.id) && v.id !== "settings");
-  const start = visible.some((v) => v.id === s.startPage) ? s.startPage : "home";
 
   return [
     h("div", { class: "set-group" },
@@ -265,37 +264,77 @@ function tabs(s) {
       h("p", { class: "set-hint" }, "Masquez les onglets inutiles et rangez-les dans l'ordre qui vous convient. Glissez ⋮⋮ ou utilisez les flèches."),
       h("ul", { class: "tab-list" }, items),
     ),
-    h("div", { class: "set-group" },
-      h("h3", {}, "Démarrage"),
-      row("Page d'ouverture", "Affichée quand vous ouvrez repronote.",
-        h("select", { id: "set-start", onchange: (e) => setSetting("startPage", e.target.value) },
-          visible.map((v) => h("option", { value: v.id, selected: v.id === start }, v.title))),
-        { id: "set-start" }),
-      autostartRow(),
-    ),
     h("div", { class: "set-foot" },
       h("button", { type: "button", class: "secondary small-btn", onclick: () => resetSettings(["tabOrder", "hiddenTabs", "startPage"]) },
         "Rétablir les onglets par défaut")),
   ];
 }
 
-// « Démarrer avec la session »: only where the server says it can (desktop app, Linux server).
+// ---- Démarrage: opening page and « Lancement automatique » ----
+
+/** What each automatic-launch mode does, in words. */
+const AUTOSTART_CHOICES = [
+  { value: "off", label: "Non", hint: "repronote démarre seulement quand vous l'ouvrez." },
+  { value: "login", label: "À l'ouverture de session", hint: "repronote démarre quand vous vous connectez à votre ordinateur." },
+  { value: "boot", label: "Au démarrage de l'ordinateur", hint: "repronote démarre avec l'ordinateur, même avant que quelqu'un se connecte : idéal sur un ordinateur qui reste allumé." },
+];
 let autostartError = "";
-function autostartRow() {
+let autostartBusy = false;
+
+async function changeAutostart(change) {
+  autostartError = "";
+  autostartBusy = true;
+  rerenderSettings();
+  try {
+    await saveAutostart(change);
+  } catch (err) {
+    autostartError = `Impossible de changer ce réglage : ${err.message}`;
+  }
+  autostartBusy = false;
+  rerenderSettings();
+}
+
+/** Why there is no automatic launch here, when the server says it can't. */
+function autostartUnavailable() {
+  return row("Lancement automatique",
+    "Pas disponible ici. Il l'est dans l'application de bureau (Windows, macOS, Linux) et avec le serveur installé sur Linux (install-linux.sh).",
+    h("span", { class: "set-hint" }, "—"));
+}
+
+function autostartGroup() {
   const a = store.state?.autostart;
-  if (!a) return null;
+  if (!a) return autostartUnavailable();
+  const choices = AUTOSTART_CHOICES.filter((c) => c.value === "off" || a.modes.includes(c.value));
+  const current = choices.find((c) => c.value === a.mode) ?? choices[0];
   return [
-    row("Démarrer avec la session", a.label,
-      toggle("set-autostart", a.enabled, async (on) => {
-        autostartError = "";
-        try {
-          await saveAutostart(on);
-        } catch (err) {
-          autostartError = `Impossible de changer ce réglage : ${err.message}`;
-        }
-        rerenderSettings();
-      }), { id: "set-autostart" }),
+    h("p", { class: "set-hint" }, a.label),
+    row("Lancement automatique", current.hint,
+      h("div", { class: `autostart-choice ${autostartBusy ? "busy" : ""}`, "aria-busy": String(autostartBusy) },
+        segmented("autostart", a.mode, choices, (mode) => !autostartBusy && changeAutostart({ mode })))),
+    // Desktop app only: the window opens minimized instead of jumping in front at each login.
+    a.minimized !== null && a.mode !== "off"
+      ? row("Fenêtre réduite", "Au lancement automatique, la fenêtre reste dans la barre des tâches au lieu de s'ouvrir devant tout.",
+          toggle("set-autostart-min", a.minimized, (on) => changeAutostart({ mode: a.mode, minimized: on }), { disabled: autostartBusy }), { id: "set-autostart-min" })
+      : null,
     autostartError ? h("p", { class: "error-text small", role: "alert" }, autostartError) : null,
+  ];
+}
+
+function startupCategory(s) {
+  const visible = orderedViews(allViews()).filter((v) => !isTabHidden(v.id) && v.id !== "settings");
+  const start = visible.some((v) => v.id === s.startPage) ? s.startPage : "home";
+  return [
+    h("div", { class: "set-group" },
+      h("h3", {}, "Page d'ouverture"),
+      row("Page d'ouverture", "Affichée quand vous ouvrez repronote.",
+        h("select", { id: "set-start", onchange: (e) => setSetting("startPage", e.target.value) },
+          visible.map((v) => h("option", { value: v.id, selected: v.id === start }, v.title))),
+        { id: "set-start" }),
+    ),
+    h("div", { class: "set-group" },
+      h("h3", {}, "Lancement automatique"),
+      autostartGroup(),
+    ),
   ];
 }
 
@@ -481,7 +520,8 @@ function notificationsCategory() {
 
 const CATEGORIES = [
   { id: "appearance", title: "Apparence", hint: "Thème, couleur, texte", render: appearance },
-  { id: "tabs", title: "Onglets", hint: "Navigation, page d'ouverture", render: tabs },
+  { id: "tabs", title: "Onglets", hint: "Ordre, onglets masqués", render: tabs },
+  { id: "startup", title: "Démarrage", hint: "Page d'ouverture, lancement automatique", render: startupCategory },
   { id: "home", title: "Accueil", hint: "Widgets", render: homeCategory },
   { id: "notifications", title: "Notifications", hint: "Alertes, webhooks Discord", render: notificationsCategory },
   { id: "data", title: "Synchronisation & données", hint: "Actualiser, exporter, cache", render: dataCategory },

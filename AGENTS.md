@@ -73,6 +73,7 @@ Write throwaway test scripts in a scratch folder, not in the repo.
 - Static files are served only from `web/` (path normalisation check). Uploaded/generated content goes through `/api/download/:id` with `Content-Disposition: attachment`.
 - `cacheFromURL` only fetches URLs of the configured Pronote instance.
 - Webhook URLs must be https (or http to localhost).
+- The « Menu de la cantine » widget (`web/widgets/canteen.js`) reads a Cant'Hoche site's public JSON (`/api/menus`) only once the user adds it: https only, no cookies, no referrer, at most once an hour (10 min after a failure), cached in localStorage. Nothing about the student is sent. Never make it automatic or more frequent.
 - The « Page web » widget (`web/widgets/embed.js`) frames only https pages, never our own origin, with no `allow-top-navigation`, and sends only the origin as referrer (`referrerpolicy="origin"`, no path). Keep those checks.
 - **Community plugins/widgets are untrusted code.** They run only in `web/plugins/sandbox.js`: their code in a Worker (no `location`, so it can't navigate the frame to leak data), the frame runs only our nonce'd bootstrap, which sanitizes the HTML they render. Never:
   - add `allow-same-origin` (or other sandbox flags);
