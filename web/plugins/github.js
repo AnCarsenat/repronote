@@ -12,6 +12,9 @@
 import { h, emptyState, formatAgo, keepAlive } from "../lib.js";
 import { store, pluginData, savePluginData, saveLayout, downloadFile, data as currentData } from "../state.js";
 import { PERMISSIONS, createSandbox, grantedData } from "./sandbox.js";
+// extensions.js imports this module too: fine as long as neither calls the
+// other while loading (only inside functions).
+import { extensionError } from "./extensions.js";
 
 export const KINDS = {
   plugin: {
@@ -36,7 +39,7 @@ export const KINDS = {
  * network), so only these GitHub accounts may publish them: the maintainers'.
  */
 export const TRUSTED_OWNERS = ["AnCarsenat"];
-const trustedOwner = (repo) => TRUSTED_OWNERS.some((o) => repo.toLowerCase().startsWith(`${o.toLowerCase()}/`));
+export const trustedOwner = (repo) => TRUSTED_OWNERS.some((o) => repo.toLowerCase().startsWith(`${o.toLowerCase()}/`));
 export const TOPIC = KINDS.plugin.topic;
 
 const API = "https://api.github.com";
@@ -121,9 +124,12 @@ export async function fetchFromGitHub(kind, repo) {
   const k = KINDS[kind];
   if (k.trusted && !trustedOwner(repo)) throw new Error(`Les extensions n'ont pas de bac à sable : seules celles de ${TRUSTED_OWNERS.join(", ")} peuvent être installées.`);
   const info = await getJSON(`${API}/repos/${repo}`);
-  const commit = await getJSON(`${API}/repos/${repo}/commits/${encodeURIComponent(info.default_branch)}`);
+  // GitHub follows renamed and transferred repositories: check who really owns it.
+  if (k.trusted && !trustedOwner(String(info.full_name ?? ""))) throw new Error(`Ce dépôt appartient maintenant à un autre compte (${info.full_name}) : extension refusée.`);
+  const full = info.full_name;
+  const commit = await getJSON(`${API}/repos/${full}/commits/${encodeURIComponent(info.default_branch)}`);
   const sha = commit.sha;
-  const raw = (path) => fetch(`${RAW}/${repo}/${sha}/${path}`, { referrerPolicy: "no-referrer", credentials: "omit" });
+  const raw = (path) => fetch(`${RAW}/${full}/${sha}/${path}`, { referrerPolicy: "no-referrer", credentials: "omit" });
   const mr = await raw(k.manifest);
   if (!mr.ok) throw new Error(`Ce dépôt n'a pas de fichier ${k.manifest} à sa racine.`);
   const manifest = validManifest(await mr.json().catch(() => null), k.manifest, kind);
@@ -327,7 +333,8 @@ export function renderStore(kind, rerender) {
           h("ul", { class: "gh-list" },
             [...installed.values()].map((meta) =>
               h("li", { class: "gh-item" },
-                h("div", { class: "gh-main" }, h("strong", {}, meta.name), h("span", { class: "muted small" }, `${meta.repo} · ${meta.sha.slice(0, 7)} · installé ${formatAgo(meta.installedAt)}`)),
+                h("div", { class: "gh-main" }, h("strong", {}, meta.name), h("span", { class: "muted small" }, `${meta.repo} · ${meta.sha.slice(0, 7)} · installé ${formatAgo(meta.installedAt)}`),
+                  kind === "extension" && extensionError(meta.id) ? h("span", { class: "error-text small" }, `Ne se charge pas : ${extensionError(meta.id)}`) : null),
                 h("span", { class: "sh-actions" }, installedActions(meta, rerender, kind, { compact: true }))))))
       : null,
   ];

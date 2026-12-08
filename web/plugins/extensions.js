@@ -10,7 +10,7 @@
 import * as lib from "../lib.js";
 import * as components from "../components.js";
 import { pluginData, savePluginData, subscribe, refresh } from "../state.js";
-import { installedList } from "./github.js";
+import { installedList, trustedOwner } from "./github.js";
 
 /** What extensions get. Bump when it changes in a way that breaks them. */
 const API_VERSION = 1;
@@ -42,6 +42,8 @@ async function importCode(code) {
 }
 
 async function loadOne(meta) {
+  // Checked at install too; again here, as this code runs with full access.
+  if (!trustedOwner(String(meta.repo ?? ""))) return { sha: meta.sha, widgets: [], error: "auteur non autorisé pour une extension" };
   const code = pluginData(meta.id)?.code;
   if (!code) return { sha: meta.sha, widgets: [], error: "code introuvable : réinstallez l'extension" };
   try {
@@ -83,6 +85,9 @@ export const extensionWidgetTypes = () => [...loaded.values()].flatMap((x) => x.
 /** Has the installed-extensions list been loaded once (so a missing widget type really is missing)? */
 export const extensionsReady = () => !loading && signature === installedList("extension").map((m) => `${m.id}@${m.sha}`).join(",");
 
-/** Extensions that failed to load: [{ name, error }]. */
+/** Extensions that failed to load: [{ extId, name, error }]. */
 export const extensionErrors = () =>
-  installedList("extension").filter((m) => loaded.get(m.id)?.error).map((m) => ({ name: m.name, error: loaded.get(m.id).error }));
+  installedList("extension").filter((m) => loaded.get(m.id)?.error).map((m) => ({ extId: m.extId, name: m.name, error: loaded.get(m.id).error }));
+
+/** Why this installed extension didn't load, or null. */
+export const extensionError = (id) => loaded.get(id)?.error ?? null;

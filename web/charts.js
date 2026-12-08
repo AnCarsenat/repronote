@@ -145,7 +145,8 @@ export function workloadChart(list, { days = 14 } = {}) {
         : span({ class: "muted small" }, "Tout est fait sur la période"),
     ),
     area,
-    h("details", { class: "chart-table" },
+    // An id so the table stays open when the page is rebuilt (app.js keeps <details id> open).
+    h("details", { class: "chart-table", id: `chart-data-workload-${days}` },
       h("summary", {}, "Voir les données"),
       h("table", {},
         h("thead", {}, h("tr", {}, h("th", {}, "Jour"), h("th", {}, "À faire"), h("th", {}, "Fait"))),
@@ -178,8 +179,9 @@ function responsive(draw, tooltip) {
 const legendOf = (series) =>
   div({ class: "legend" }, series.map((s, i) => h("span", {}, h("span", { class: `swatch s${i + 1}` }), s.name)));
 
-const dataTable = (head, rows) =>
-  h("details", { class: "chart-table" }, h("summary", {}, "Voir les données"),
+/** `key` (the chart's label) keeps ids apart: several charts can share the same columns. */
+const dataTable = (head, rows, key = "") =>
+  h("details", { class: "chart-table", id: `chart-data-${`${key}-${head.join("-")}`.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` }, h("summary", {}, "Voir les données"),
     h("table", {}, h("thead", {}, h("tr", {}, head.map((c) => h("th", {}, c)))), h("tbody", {}, rows.map((r) => h("tr", {}, r.map((c) => h("td", {}, c)))))));
 
 const fr = (n, d = 2) => (Number.isFinite(n) ? n.toLocaleString("fr-FR", { maximumFractionDigits: d }) : "–");
@@ -251,7 +253,7 @@ export function lineChart(series, { yMax = 20, height = 220, label = "" } = {}) 
     dataTable(["Date", ...series.map((s) => s.name)], xs.map((t) => [
       new Date(t).toLocaleDateString("fr-FR"),
       ...series.map((se) => fr([...se.points].reverse().find((q) => +q.x <= t)?.y)),
-    ])),
+    ]), label),
   );
 }
 
@@ -300,7 +302,7 @@ export function hBarChart(rows, { series = [{ name: "" }], max, format = (v) => 
   return h("div", { class: "chart-wrap" },
     two ? legendOf(series) : null,
     responsive(draw, tooltip),
-    dataTable(["", ...series.map((s) => s.name || "Valeur")], rows.map((r) => [r.label, ...r.values.map((v) => format(v))])),
+    dataTable(["", ...series.map((s) => s.name || "Valeur")], rows.map((r) => [r.label, ...r.values.map((v) => format(v))]), rows.map((r) => r.label).join("-").slice(0, 60)),
   );
 }
 
@@ -340,5 +342,5 @@ export function vBarChart(bars, { label = "", highlight = null, format = (v) => 
     });
     return s("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: "chart", role: "img", "aria-label": label }, els);
   };
-  return div({ class: "chart-wrap" }, responsive(draw, tooltip), dataTable(["", "Valeur"], bars.map((b) => [b.title ?? b.label, format(b.value)])));
+  return div({ class: "chart-wrap" }, responsive(draw, tooltip), dataTable(["", "Valeur"], bars.map((b) => [b.title ?? b.label, format(b.value)]), label));
 }

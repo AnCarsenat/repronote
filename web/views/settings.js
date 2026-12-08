@@ -379,7 +379,7 @@ function dataCategory() {
             st?.pending ? ` · ${st.pending} action(s) en attente` : "")),
         h("button", { type: "button", class: "small-btn", disabled: busy || store.serverDown, onclick: syncNow },
           busy ? "Synchronisation…" : "Actualiser maintenant")),
-      last && !last.ok && last.message ? h("details", { class: "set-details" }, h("summary", {}, "Détails de l'erreur"), last.message) : null,
+      last && !last.ok && last.message ? h("details", { class: "set-details", id: "set-sync-error" }, h("summary", {}, "Détails de l'erreur"), last.message) : null,
       h("p", { class: "set-hint" }, "repronote synchronise aussi tout seul en arrière-plan tant que le serveur tourne."),
     ),
     h("div", { class: "set-group" },

@@ -62,7 +62,7 @@ const API_INDEX = {
     { method: "POST", path: "/api/friends/join", body: "{ code }", description: "Join a group with its invite code (RNGRP1:…)." },
     { method: "POST", path: "/api/friends/groups/:id/invite", description: "The group's invite code: whoever has it can join and read the group. POST so no other site can fetch it." },
     { method: "PUT", path: "/api/friends/groups/:id", body: "{ name?, share?: { timetable, homework, tests, grades } }", description: "Rename the group (for you) or change what you share with it (posted right away)." },
-    { method: "DELETE", path: "/api/friends/groups/:id", description: "Leave the group: your shared data is replaced by an empty message on the relays." },
+    { method: "DELETE", path: "/api/friends/groups/:id", description: "Leave the group: your shared data is replaced by an empty message on the relays. For the group's creator, this deletes the group for everyone." },
     { method: "POST", path: "/api/friends/groups/:id/remove", body: "{ member }", description: "Creator only: remove a member (the group gets a new key; they see nothing new)." },
     { method: "PUT", path: "/api/friends/profile", body: "{ name?, relays?: string[] }", description: "Name shown to your groups, and the relays (wss://) used to exchange messages." },
     { method: "POST", path: "/api/friends/refresh", description: "Fetch the groups' updates and post yours now." },

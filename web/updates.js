@@ -23,6 +23,23 @@ const HOW = {
   server: "Téléchargez le serveur (.zip) et remplacez l'ancien dossier, ou faites « git pull » si vous l'utilisez depuis les sources.",
 };
 
+/** What the user calls their install (not the internal platform id). */
+const PLATFORM_LABEL = {
+  android: "Application Android",
+  "desktop-windows": "Application Windows",
+  "desktop-mac": "Application Mac",
+  "desktop-appimage": "Application Linux (AppImage)",
+  "desktop-deb": "Application Linux (.deb)",
+  "desktop-linux": "Application Linux",
+  "server-installed": "Serveur Linux installé",
+  server: "Serveur",
+};
+const platformLabel = (p) => PLATFORM_LABEL[p] ?? p;
+
+const longDate = (d) => new Date(d).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
+/** "48 Mo" */
+const megabytes = (bytes) => `${Math.max(1, Math.round(bytes / 1_000_000))} Mo`;
+
 // ---- Installing ----
 
 let installError = "";
@@ -35,9 +52,23 @@ function installText(u) {
   if (i.state === "downloading") return `Téléchargement de ${i.version}… ${Math.round((i.progress ?? 0) * 100)} %`;
   if (i.state === "installing") return `Installation de ${i.version}… repronote va redémarrer.`;
   if (i.state === "waiting") return u.platform === "android" ? "Confirmez l'installation dans la fenêtre d'Android." : "Redémarrage sur la nouvelle version…";
-  if (i.state === "error") return `La mise à jour a échoué : ${i.message}`;
+  if (i.state === "error") return `La mise à jour a échoué : ${i.message}. Rien n'a été changé, votre version actuelle fonctionne toujours.`;
   return null;
 }
+
+/** Progress bar while downloading (exact) or installing (moving, no value). */
+function installProgress(u) {
+  const i = u?.install;
+  if (!busy(u)) return null;
+  if (i.state === "downloading") return h("progress", { class: "update-progress", max: "1", value: String(i.progress ?? 0), "aria-label": "Téléchargement" });
+  return h("progress", { class: "update-progress", "aria-label": "Installation" });
+}
+
+/** Where to get the file by hand when installing failed. */
+const manualDownload = (u) =>
+  u?.install?.state === "error" && u.url
+    ? h("p", { class: "small" }, "Ou installez-la vous-même : ", h("a", { href: u.url, target: "_blank", rel: "noreferrer" }, `télécharger repronote ${u.latest}`), ".")
+    : null;
 
 async function startInstall(rerender) {
   installError = "";
@@ -153,8 +184,12 @@ function fillUpdateWindow() {
   const doing = installText(u);
   let action;
   if (canInstall) {
-    action = h("button", { type: "button", class: "big-btn", id: "update-now", disabled: busy(u), onclick: () => startInstall() },
-      busy(u) ? "Mise à jour en cours…" : u.install?.state === "error" ? "Réessayer la mise à jour" : "Mettre à jour maintenant");
+    action = [
+      h("button", { type: "button", class: "big-btn", id: "update-now", disabled: busy(u), onclick: () => startInstall() },
+        busy(u) ? "Mise à jour en cours…" : u.install?.state === "error" ? "Réessayer la mise à jour" : "Mettre à jour maintenant"),
+      busy(u) ? null : h("p", { class: "set-hint update-hint" },
+        `${u.asset.size ? `${megabytes(u.asset.size)} à télécharger · ` : ""}repronote redémarre tout seul, vos données restent.`),
+    ];
   } else if (u.command) {
     action = h("div", { class: "update-how" },
       h("p", {}, HOW[u.platform] ?? HOW["server-installed"]),
@@ -175,21 +210,38 @@ function fillUpdateWindow() {
     action = h("p", {}, HOW[u.platform] ?? HOW.server);
   }
   const changes = u.changes?.length ? u.changes : u.notes ? [{ version: u.latest, notes: u.notes, date: u.publishedAt }] : [];
+  // Rebuilt every 1.5 s while installing: keep what was opened and where the notes were scrolled.
+  const wasOpen = new Map([...windowBody.querySelectorAll("details.update-version")].map((d) => [d.dataset.version, d.open]));
+  const scrolled = windowBody.querySelector(".update-changes")?.scrollTop ?? 0;
   windowBody.replaceChildren(...[
-    h("p", { class: "set-hint" }, `Vous avez la version ${u.current}. Vos données sont conservées pendant la mise à jour.`),
+    h("p", { class: "update-versions" },
+      h("span", { class: "tag" }, u.current), " → ", h("span", { class: "tag good" }, u.latest),
+      changes.length > 1 ? h("span", { class: "muted small" }, ` · ${changes.length} versions depuis la vôtre`) : null),
     h("div", { class: "update-changes", tabindex: "0", "aria-label": "Ce qui change" },
       changes.length
-        ? changes.map((c) => h("section", {},
-            h("h3", {}, `Version ${c.version}`, c.date ? h("span", { class: "set-hint" }, ` · ${new Date(c.date).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}`) : null),
+        // The newest open; older ones folded, so the window isn't a wall of text.
+        ? changes.map((c, i) => h("details", { class: "update-version", "data-version": c.version, open: wasOpen.get(c.version) ?? i === 0 },
+            h("summary", {
+              // Opened at the bottom of the list: bring its notes into view (on the click, not on
+              // "toggle", which also fires when the rebuild above reopens it).
+              onclick: (e) => {
+                const d = e.currentTarget.parentElement;
+                if (i > 0) requestAnimationFrame(() => d.open && d.scrollIntoView({ block: "start", behavior: "smooth" }));
+              },
+            }, h("strong", {}, `Version ${c.version}`), c.date ? h("span", { class: "muted small" }, ` · ${longDate(c.date)}`) : null),
             renderNotes(c.notes)))
         : h("p", { class: "set-hint" }, "Pas de détails pour cette version.")),
     doing ? h("p", { class: u.install?.state === "error" ? "error-text" : "good-text", role: "status" }, doing) : null,
+    installProgress(u),
     installError ? h("p", { class: "error-text small", role: "status" }, installError) : null,
     action,
+    manualDownload(u),
     h("div", { class: "modal-foot" },
       u.page ? h("a", { class: "button secondary small-btn", href: u.page, target: "_blank", rel: "noreferrer" }, "Voir sur GitHub ↗") : h("span"),
       h("button", { type: "button", class: "secondary small-btn", onclick: close }, busy(u) ? "Fermer" : "Plus tard")),
-  ].filter(Boolean)); // replaceChildren would print null as text
+  ].flat().filter(Boolean)); // replaceChildren would print null as text
+  const list = windowBody.querySelector(".update-changes");
+  if (list) list.scrollTop = scrolled;
 }
 
 /**
@@ -285,14 +337,14 @@ export function updateBanner() {
   watchUpdate();
   if (!u?.newer || !u.latest) return null;
   const doing = installText(u);
-  if (busy(u)) return [h("span", {}, doing)];
+  if (busy(u)) return [h("span", { class: "banner-progress" }, doing, installProgress(u))];
   if (dismissed() === u.latest) return null;
   const canInstall = !u.autoUnsupported && u.asset;
   return [
     h("span", {}, u.install?.state === "error" ? doing : `repronote ${u.latest} est disponible (vous avez ${u.current}).`),
     h("span", { class: "banner-actions" },
       canInstall
-        ? h("button", { type: "button", class: "small-btn", onclick: () => startInstall() }, "Installer")
+        ? h("button", { type: "button", class: "small-btn", onclick: () => startInstall() }, u.install?.state === "error" ? "Réessayer" : "Installer")
         // A command to run (Linux): shown with a copy button in Réglages → À propos.
         : u.command ? h("a", { class: "button small-btn", href: "#/settings", onclick: () => (openAbout = true) }, "Mettre à jour")
         : u.url ? h("a", { class: "button small-btn", href: u.url, target: "_blank", rel: "noreferrer" }, "Télécharger") : null,
@@ -339,7 +391,7 @@ export function updateSettingsBlock(row, toggle, rerender) {
 
   return h("div", { class: "set-group" },
     h("h3", {}, "Mises à jour"),
-    row("Version installée", `${v.platform}${v.channel === "dev" ? " · version de développement" : ""}`,
+    row("Version installée", `${platformLabel(v.platform)}${v.channel === "dev" ? " · version de développement" : ""}`,
       h("span", { class: "sh-actions" }, h("strong", {}, v.current), whatsNewButton())),
     row("Canal", "Stable : les versions publiées. Dev : la version en cours de développement, mise à jour plus souvent, parfois instable.",
       h("div", { class: "segmented", role: "radiogroup", "aria-label": "Canal" },
@@ -354,7 +406,7 @@ export function updateSettingsBlock(row, toggle, rerender) {
           (v.platform === "android" ? " Android demande une confirmation la première fois." : ""),
       toggle("set-update-install", s.auto !== false && !u?.autoUnsupported, (on) => set({ auto: on }), { disabled: Boolean(u?.autoUnsupported) }), { id: "set-update-install" }),
     h("div", { class: "update-status" },
-      h("p", { class: u?.newer ? "good-text" : u?.error ? "error-text" : "set-hint" }, status, u?.checkedAt ? h("span", { class: "set-hint" }, ` · vérifié ${formatAgo(u.checkedAt)}`) : null),
+      h("p", { class: u?.newer ? "good-text" : u?.error ? "error-text" : "set-hint" }, status, u?.checkedAt ? h("span", { class: "muted small" }, ` · vérifié ${formatAgo(u.checkedAt)}`) : null),
       h("button", { type: "button", class: "secondary small-btn", disabled: checking, onclick: async () => {
         checking = true;
         message = "";
@@ -371,11 +423,13 @@ export function updateSettingsBlock(row, toggle, rerender) {
     u?.newer
       ? h("div", { class: "update-how" },
           installText(u) ? h("p", { class: u.install?.state === "error" ? "error-text" : "good-text", role: "status" }, installText(u)) : null,
+          installProgress(u),
           installError ? h("p", { class: "error-text small" }, installError) : null,
           !u.autoUnsupported && u.asset
             ? h("div", { class: "sh-actions" },
                 h("button", { type: "button", class: "small-btn", disabled: busy(u), onclick: () => startInstall(rerender) },
-                  busy(u) ? "Installation…" : `Installer ${u.latest} maintenant`))
+                  busy(u) ? "Installation…" : `Installer ${u.latest} maintenant`),
+                busy(u) || !u.asset.size ? null : h("span", { class: "muted small" }, megabytes(u.asset.size)))
             : h("p", {}, HOW[u.platform] ?? HOW.server),
           u.autoUnsupported && u.command
             ? h("div", { class: "copy-row" }, h("pre", { class: "update-cmd" }, u.command),
@@ -389,9 +443,9 @@ export function updateSettingsBlock(row, toggle, rerender) {
                 } }, "Copier"))
             : null,
           h("div", { class: "sh-actions" },
-            u.url ? h("a", { class: "button secondary small-btn", href: u.url, target: "_blank", rel: "noreferrer" }, "Télécharger le fichier") : null,
-            u.page ? h("a", { class: "button secondary small-btn", href: u.page, target: "_blank", rel: "noreferrer" }, "Notes de version ↗") : null),
-          u.notes ? h("details", { class: "set-details" }, h("summary", {}, "Nouveautés"), u.notes) : null)
+            // The notes, formatted, in the same window as the automatic notice (the raw Markdown was shown here before).
+            h("button", { type: "button", class: "secondary small-btn", onclick: () => openUpdateWindow() }, "Voir les nouveautés"),
+            u.url ? h("a", { class: "button secondary small-btn", href: u.url, target: "_blank", rel: "noreferrer" }, "Télécharger le fichier") : null))
       : null,
   );
 }
