@@ -708,7 +708,7 @@ body { font-size: calc(15px * var(--text-scale)); }
 :root[data-density="ultra"] .topbar { margin-bottom: 2px; }
 :root[data-density="ultra"] #sub { display: none; }
 :root[data-density="ultra"] .nav { margin-bottom: 6px; gap: 0; }
-:root[data-density="ultra"] .nav a, :root[data-density="ultra"] .nav-more-btn { padding: 4px 8px; font-size: 0.88rem; }
+:root[data-density="ultra"] .nav a { padding: 4px 8px; font-size: 0.88rem; }
 :root[data-density="ultra"] .view-toolbar { margin-bottom: 6px; gap: 5px; }
 :root[data-density="ultra"] button, :root[data-density="ultra"] a.button { padding: 3px 9px; }
 :root[data-density="ultra"] .small-btn, :root[data-density="ultra"] .chip { padding: 2px 8px; font-size: 0.8rem; }
@@ -1077,14 +1077,13 @@ label.button.secondary { background: transparent; color: var(--accent); }
 
 /* ---- Tabs that don't fit go into "Plus" (no scrollbar) ---- */
 .nav a { flex: none; }
-.nav a.nav-overflow { display: none; }
-.nav-more { position: relative; margin-left: auto; flex: none; }
-.nav-more-btn { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); font-weight: 500; padding: 8px 12px; white-space: nowrap; }
-.nav-more-btn:hover, .nav-more-btn[aria-expanded="true"] { color: var(--text); }
-.nav-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; min-width: 200px; display: flex; flex-direction: column; padding: 6px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14); }
-.nav-menu { max-height: 70vh; overflow-y: auto; }
-.nav .nav-menu a { text-align: left; font-size: 0.95rem; padding: 8px 12px; border-radius: 6px; color: var(--text); text-decoration: none; white-space: nowrap; }
-.nav-menu a:hover, .nav-menu a:focus-visible { background: var(--accent-soft); color: var(--accent); }
+/* One scrollable row (app.js renderNav): no scrollbar, a fade where more tabs are. */
+.nav { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.nav::-webkit-scrollbar { display: none; }
+.nav.tight a { padding-left: 9px; padding-right: 9px; }
+.nav.fade-end { mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
+.nav.fade-start { mask-image: linear-gradient(to left, #000 calc(100% - 48px), transparent); }
+.nav.fade-start.fade-end { mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent); }
 .view-toolbar .tt-pdf { margin-left: auto; }
 @media (max-width: 760px) { .view-toolbar .segmented.tt-span { margin-left: 0; } }
 
@@ -1210,23 +1209,6 @@ button.seg:focus-visible, a.seg:focus-visible { outline: 2px solid var(--accent)
 /* Frames waiting to move into the rebuilt view (app.js): off screen, still loaded. */
 .keep-parking { position: fixed; left: -10000px; top: 0; width: 1px; height: 1px; overflow: hidden; }
 
-/* ---- Widget « Menu de la cantine » ---- */
-.canteen .day-nav { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
-.canteen .day-nav .day { margin: 0; flex: 1; text-align: center; }
-.canteen .day-nav .icon-btn:disabled { opacity: 0.3; cursor: default; }
-.canteen-meal h3 { font-size: 0.9rem; margin: 10px 0 4px; }
-.canteen-courses { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; margin: 0; }
-.canteen-courses dt { padding-top: 2px; }
-.canteen-courses dd { margin: 0; }
-.canteen-dishes { list-style: none; margin: 0; padding: 0; }
-.canteen-dish { padding: 1px 0; }
-.canteen-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
-.canteen-tag { font-size: 0.7rem; padding: 0 5px; margin-left: 5px; white-space: nowrap; }
-.canteen-source { margin: 10px 0 0; }
-@media (max-width: 420px) {
-  .canteen-courses { grid-template-columns: 1fr; gap: 2px; }
-  .canteen-courses dd { margin-bottom: 6px; }
-}
 /* Automatic launch: greyed while the system applies the change. */
 .autostart-choice.busy { opacity: 0.6; pointer-events: none; }
 .autostart-choice .segmented { flex-wrap: wrap; }
@@ -1234,3 +1216,29 @@ button.seg:focus-visible, a.seg:focus-visible { outline: 2px solid var(--accent)
   .autostart-choice, .autostart-choice .segmented { width: 100%; }
   .autostart-choice .segmented { flex-direction: column; align-items: stretch; }
 }
+
+/* ---- « Amis » (web/views/friends.js) ---- */
+.friends-intro .friends-name { max-width: 360px; margin-top: 8px; }
+.friends-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+.friends-actions h3 { margin: 0 0 8px; }
+.friends-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.friends-row input[type="text"] { flex: 1; min-width: 160px; }
+.friends-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.friends-head h2 { margin: 0; display: flex; align-items: center; gap: 8px; }
+.friends-group details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.friends-share, .friends-members { margin: 8px 0; }
+.friends-share .row > span:first-child { display: flex; flex-direction: column; }
+.friends-tabs { margin: 10px 0 4px; }
+.friends-text { white-space: pre-line; margin: 2px 0; }
+.friends-free { color: var(--good, #1a7f37); font-weight: 600; }
+.friends-grades h4 { margin: 12px 0 4px; }
+.friends-invite { border: 1px dashed var(--border); border-radius: 8px; padding: 10px; margin: 10px 0; }
+.friends-invite textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 0.8rem; word-break: break-all; }
+.friends-relays summary { cursor: pointer; font-weight: 600; }
+.friends-relays textarea { width: 100%; font-family: ui-monospace, monospace; }
+.friends-intro input[type="text"], .friends-actions input[type="text"], .friends-invite textarea, .friends-relays textarea {
+  font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); box-sizing: border-box;
+}
+.friends-intro .friends-name { display: flex; flex-direction: column; gap: 4px; }
+.friends-invite textarea, .friends-relays textarea { font-family: ui-monospace, monospace; font-size: 0.8rem; }
+.friends-intro .friends-name { align-items: flex-start; text-align: left; }
