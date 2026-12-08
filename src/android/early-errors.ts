@@ -7,6 +7,10 @@
 // waits a moment before exiting so logcat gets it.
 import { writeSync } from "node:fs";
 
+// First line of our code to run: if logcat never shows it, Node failed while
+// loading the bundle (parse or link error), before any of our code.
+writeSync(1, `[android] script running on Node ${process.version}\n`);
+
 let exiting = false;
 
 export function fatal(error: unknown): void {
