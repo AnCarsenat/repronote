@@ -29,7 +29,10 @@ const MAX_TEXT = 400;
 const MAX_RECENT_GRADES = 15;
 /** Pronote's "number" grade kind (others: absent, exempted…). */
 const GRADE_KIND_NUMBER = 0;
-const TEST_WORDS = /(^|[^\p{L}])(contr[ôo]le|ds|devoir surveill[ée]|[ée]valuation|interro(gation)?|test|bac blanc|examen|partiel)([^\p{L}]|$)/iu;
+// Letters spelled out, not \p{L}: V8 checks regex literals while parsing the
+// whole bundle, and on Android (nodejs-mobile) a Unicode property class made
+// dist/android.mjs fail to load, before any line ran (the app just died).
+const TEST_WORDS = /(^|[^a-zà-öø-ÿœæ])(contr[ôo]le|ds|devoir surveill[ée]|[ée]valuation|interro(gation)?|test|bac blanc|examen|partiel)([^a-zà-öø-ÿœæ]|$)/i;
 
 const text = (html: unknown) =>
   String(html ?? "")

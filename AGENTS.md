@@ -98,6 +98,7 @@ Write throwaway test scripts in a scratch folder, not in the repo.
   - no `node:sqlite` (the store falls back to JSON);
   - no newer APIs in code reached by `dist/android.mjs`;
   - `zlib.crc32` doesn't exist (see `src/core/zip.ts`).
+  - no regex *literal* with a Unicode property escape (`/[\p{L}]/u`): the whole bundle then fails to parse on the phone (desktop Node 18 is fine), and the app dies with no message. Spell the characters out. CI checks it (`scripts/node18-check.mjs`), along with starting the server on Node 18.
 - **`h()` in `web/lib.js`** sets string values as *attributes*:
   - a `<textarea>`'s text must be a child (`h("textarea", {}, text)`), not `value`;
   - `null`/`false` children are skipped, arrays are flattened.

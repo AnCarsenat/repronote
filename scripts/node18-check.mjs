@@ -28,6 +28,17 @@ if (process.argv[2] === "build") {
     define: { __REPRONOTE_VERSION__: '"0.0.0-check"', __REPRONOTE_CHANNEL__: '"dev"' },
     logLevel: "warning",
   });
+  // nodejs-mobile's Node 18 can't load a bundle containing a regex *literal*
+  // with a Unicode property escape (\p{…}): the whole file fails to parse on the
+  // phone, while desktop Node 18 is fine. Inside strings (new RegExp) it's OK.
+  const { readFileSync } = await import("node:fs");
+  const literal = /(?<!\\)\\[pP]\{/;
+  const bad = readFileSync(bundle, "utf8").split("\n").map((line, i) => [i + 1, line]).filter(([, line]) => literal.test(line));
+  if (bad.length) {
+    for (const [n, line] of bad) console.error(`server.mjs:${n}: ${line.trim().slice(0, 160)}`);
+    console.error("Regex literal with \\p{…}: breaks the Android app. Spell the characters out.");
+    process.exit(1);
+  }
   execFileSync(process.execPath, ["scripts/demo-data.mjs", data], { stdio: "inherit" });
   console.log(`Bundle and demo data ready in ${dir}`);
 } else if (process.argv[2] === "run") {
