@@ -182,7 +182,7 @@
 
       <section id="telecharger">
         <h2>Télécharger</h2>
-        <p class="sub">Dernière version : <strong id="version">…</strong> <span id="released"></span></p>
+        <p class="sub">Dernière version : <strong id="version">…</strong> <span id="released"></span> <span id="downloads"></span></p>
         <div class="downloads">
           <div class="dl" data-os="android">
             <h3>Android</h3>
@@ -291,6 +291,16 @@
         if (main) document.getElementById("main-dl").href = main.browser_download_url;
       })
       .catch(() => (document.getElementById("version").textContent = DEV ? "pas encore de version de dev publiée" : "voir la page des versions"));
+    // Download counter: GitHub's own count for every file of every release (no
+    // tracker of ours, nothing sent anywhere but the GitHub API already used above).
+    // The dev pre-release is replaced on each build, so its downloads don't add up.
+    fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers: { Accept: "application/vnd.github+json" } })
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then((releases) => {
+        const total = releases.flatMap((r) => r.assets ?? []).reduce((n, a) => n + (a.download_count ?? 0), 0);
+        if (total) document.getElementById("downloads").textContent = `· ${total.toLocaleString("fr-FR")} téléchargement${total > 1 ? "s" : ""}`;
+      })
+      .catch(() => {}); // no count is fine
     const zoom = document.getElementById("zoom");
     for (const b of document.querySelectorAll("[data-zoom]")) {
       b.addEventListener("click", () => {
