@@ -270,7 +270,7 @@ function storedDataCard(data) {
       h("tbody", {}, kinds.map(([k, v]) => h("tr", {}, h("td", {}, k), h("td", { class: "muted small" }, `mis à jour ${formatAgo(v.fetchedAt)}`)))),
     ),
     warnings.length
-      ? h("details", {}, h("summary", {}, `${warnings.length} donnée(s) non récupérée(s) à la dernière synchro`),
+      ? h("details", { id: "account-sync-warnings" }, h("summary", {}, `${warnings.length} donnée(s) non récupérée(s) à la dernière synchro`),
           h("ul", {}, warnings.map(([k, msg]) => h("li", { class: "small" }, `${k} : ${msg}`))))
       : null,
     h("p", {}, h("a", { class: "doc-open", href: "/api/export" }, "Exporter toutes mes données (JSON)")),

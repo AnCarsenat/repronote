@@ -138,7 +138,7 @@ function renderBanner() {
       kind = "error";
       content = [
         h("span", {}, `Erreur de synchronisation (données ${since}).`),
-        h("details", {}, h("summary", {}, "Détails"), last.message ?? ""),
+        h("details", { id: "banner-details" }, h("summary", {}, "Détails"), last.message ?? ""),
       ];
     }
   }
@@ -154,7 +154,9 @@ function renderBanner() {
 
   banner.hidden = !kind;
   banner.className = `banner ${kind ?? ""}`;
+  const wasOpen = banner.querySelector("#banner-details")?.open; // rebuilt every minute: keep it open
   banner.replaceChildren(...content.map((c) => (typeof c === "string" ? h("span", {}, c) : c)));
+  if (wasOpen) banner.querySelector("#banner-details")?.setAttribute("open", "");
 }
 
 let backgroundRender = false;
@@ -182,11 +184,15 @@ function renderView() {
     ? { id: a.id, editable: a.isContentEditable, caret: a.isContentEditable ? caretOffset(a) : null, value: a.value, start: a.selectionStart, end: a.selectionEnd }
     : null;
   backgroundRender = false;
+  // Opened <details> sections stay open across the rebuild (every minute, after
+  // each action). Only those with an id: views give one to sections worth keeping.
+  const openDetails = new Map([...$("view").querySelectorAll("details[id]")].map((d) => [d.id, d.open]));
   const list = [nodes].flat(Infinity).filter(Boolean);
   const current = [...$("view").children];
   // Same nodes as on screen (e.g. a plugin's sandboxed frame): leave them, moving
   // them would reload the frame.
   if (list.length !== current.length || list.some((n, i) => n !== current[i])) replaceView(list);
+  for (const d of $("view").querySelectorAll("details[id]")) if (openDetails.has(d.id)) d.open = openDetails.get(d.id);
   if (typing) {
     const el = document.getElementById(typing.id);
     if (el && el !== document.activeElement && typing.editable) {

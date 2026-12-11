@@ -23,22 +23,23 @@ const TABS = [
 const ui = {
   tab: new Map(), // group id -> tab
   invite: new Map(), // group id -> invite code shown
-  message: null, // { kind: "ok" | "bad", text }
+  message: null, // { kind: "ok" | "bad", text, where }: shown in the card where the action happened
   busy: false,
   createKind: "friends",
   createName: "",
   joinCode: "",
 };
 
-async function act(rerender, fn, okText) {
+/** Runs an action; its result is shown in the card `where` (on a phone the top of the page is far away). */
+async function act(rerender, where, fn, okText) {
   ui.busy = true;
   ui.message = null;
   rerender();
   try {
     const result = await fn();
-    if (okText) ui.message = { kind: "ok", text: typeof okText === "function" ? okText(result) : okText };
+    if (okText) ui.message = { kind: "ok", text: typeof okText === "function" ? okText(result) : okText, where };
   } catch (err) {
-    ui.message = { kind: "bad", text: err.message };
+    ui.message = { kind: "bad", text: err.message, where };
   } finally {
     ui.busy = false;
     rerender();
@@ -61,13 +62,13 @@ function introCard(f, rerender) {
     h("label", { class: "field friends-name" },
       h("span", {}, "Votre nom pour vos groupes"),
       h("input", { id: "friends-name", type: "text", maxlength: 40, value: f.me.customName, placeholder: f.me.name,
-        onchange: (e) => act(rerender, () => friendsCall("profile", "PUT", { name: e.target.value }), "Nom enregistré.") })),
-    messageLine(),
+        onchange: (e) => act(rerender, "intro", () => friendsCall("profile", "PUT", { name: e.target.value }), "Nom enregistré.") })),
+    messageLine("intro"),
   );
 }
 
-function messageLine() {
-  if (!ui.message) return null;
+function messageLine(where) {
+  if (!ui.message || ui.message.where !== where) return null;
   return h("p", { class: ui.message.kind === "ok" ? "set-hint" : "error-text", role: "status" }, ui.message.text);
 }
 
@@ -85,7 +86,7 @@ function createCard(rerender) {
       h("div", { class: "friends-row" },
         h("input", { id: "friends-create-name", type: "text", maxlength: 40, value: ui.createName, placeholder: ui.createKind === "class" ? "Nom de la classe" : "Nom du groupe",
           oninput: (e) => (ui.createName = e.target.value) }),
-        h("button", { type: "button", disabled: ui.busy, onclick: () => act(rerender, async () => {
+        h("button", { type: "button", disabled: ui.busy, onclick: () => act(rerender, "create", async () => {
           const r = await friendsCall("groups", "POST", { name: ui.createName, kind: ui.createKind });
           ui.createName = "";
           ui.invite.delete(r.id);
@@ -97,18 +98,19 @@ function createCard(rerender) {
       h("div", { class: "friends-row" },
         h("input", { id: "friends-join-code", type: "text", value: ui.joinCode, placeholder: "RNGRP1:…", autocomplete: "off", spellcheck: "false",
           oninput: (e) => (ui.joinCode = e.target.value) }),
-        h("button", { type: "button", disabled: ui.busy, onclick: () => act(rerender, async () => {
+        h("button", { type: "button", disabled: ui.busy, onclick: () => act(rerender, "create", async () => {
           const r = await friendsCall("join", "POST", { code: ui.joinCode });
           ui.joinCode = "";
           return r;
-        }, (r) => (r.removed ? `Vous avez été retiré(e) de « ${r.name} ».` : `Vous avez rejoint « ${r.name} ».`)) }, "Rejoindre"))),
+        }, (r) => `Vous avez rejoint « ${r.name} ».`) }, "Rejoindre"))),
+    messageLine("create"),
   );
 }
 
 // ---- One group ----
 
 function shareSettings(g, rerender) {
-  return h("details", { class: "friends-share" },
+  return h("details", { class: "friends-share", id: `friends-share-${g.id}` },
     h("summary", {}, "Ce que je partage : ", SHARE_LABELS.filter(([k]) => g.share[k]).map(([, l]) => l.toLowerCase()).join(", ") || "rien"),
     h("ul", { class: "list" },
       SHARE_LABELS.map(([key, label, hint]) => {
@@ -117,7 +119,7 @@ function shareSettings(g, rerender) {
           h("span", {}, h("label", { for: id }, label), h("span", { class: "set-hint" }, hint)),
           h("span", { class: "switch" },
             h("input", { type: "checkbox", role: "switch", id, checked: g.share[key], disabled: ui.busy,
-              onchange: (e) => act(rerender, () => friendsCall(`groups/${g.id}`, "PUT", { share: { [key]: e.target.checked } }),
+              onchange: (e) => act(rerender, g.id, () => friendsCall(`groups/${g.id}`, "PUT", { share: { [key]: e.target.checked } }),
                 e.target.checked ? `${label} partagé avec « ${g.name} ».` : `${label} n'est plus partagé avec « ${g.name} ».`) }),
             h("span", { class: "switch-track", "aria-hidden": "true" })));
       })));
@@ -212,7 +214,7 @@ function groupTabs(g, rerender) {
 }
 
 function membersList(g, rerender) {
-  return h("details", { class: "friends-members" },
+  return h("details", { class: "friends-members", id: `friends-members-${g.id}` },
     h("summary", {}, `${g.members.length + 1} membre${g.members.length ? "s" : ""}`),
     h("ul", { class: "list" },
       h("li", { class: "row" }, h("span", {}, "Vous", g.admin ? h("span", { class: "tag" }, "créateur") : null),
@@ -224,7 +226,7 @@ function membersList(g, rerender) {
           g.admin
             ? h("button", { type: "button", class: "link-btn small danger", disabled: ui.busy, onclick: () => {
                 if (confirm(`Retirer ${m.name} du groupe ? Le groupe change de clé : ${m.name} ne verra plus rien de nouveau.`)) {
-                  act(rerender, () => friendsCall(`groups/${g.id}/remove`, "POST", { member: m.id }), `${m.name} a été retiré(e).`);
+                  act(rerender, g.id, () => friendsCall(`groups/${g.id}/remove`, "POST", { member: m.id }), `${m.name} a été retiré(e).`);
                 }
               } }, "Retirer")
             : null)))));
@@ -240,35 +242,56 @@ function inviteBox(g, rerender) {
       h("button", { type: "button", class: "small-btn", onclick: async () => {
         try {
           await navigator.clipboard.writeText(code);
-          ui.message = { kind: "ok", text: "Code copié." };
+          ui.message = { kind: "ok", text: "Code copié.", where: g.id };
         } catch {
-          ui.message = { kind: "ok", text: "Sélectionnez le code et copiez-le." };
+          ui.message = { kind: "ok", text: "Sélectionnez le code et copiez-le.", where: g.id };
         }
         rerender();
       } }, "Copier"),
       h("button", { type: "button", class: "secondary small-btn", onclick: () => (ui.invite.delete(g.id), rerender()) }, "Masquer")));
 }
 
-function groupCard(g, rerender) {
-  if (g.removedMe) {
-    return h("section", { class: "card friends-group" },
+/** A group where nothing more can happen: the creator deleted it, or removed me. */
+function endedCard(g, rerender) {
+  return h("section", { class: "card friends-group" },
       h("h2", {}, g.name),
-      h("p", { class: "muted" }, "Vous avez été retiré(e) de ce groupe : vous ne recevez plus rien de nouveau."),
-      h("button", { type: "button", class: "secondary small-btn", onclick: () => act(rerender, () => friendsCall(`groups/${g.id}`, "DELETE"), "Groupe supprimé.") }, "Supprimer"));
+      h("p", { class: "muted" }, g.closed
+        ? "Le créateur a supprimé ce groupe. Vos données partagées y ont été effacées."
+        : "Vous avez été retiré(e) de ce groupe : vous ne recevez plus rien de nouveau."),
+      h("button", { type: "button", class: "secondary small-btn", onclick: () => act(rerender, "top", () => friendsCall(`groups/${g.id}`, "DELETE"), "Groupe retiré de la liste.") }, "Retirer de la liste"));
+}
+
+/** « Quitter » for members; for the creator, leaving deletes the group for everyone, so it says so. */
+function leaveButton(g, rerender) {
+  if (g.admin) {
+    return h("button", { type: "button", class: "secondary small-btn danger", disabled: ui.busy, onclick: () => {
+      let others = "";
+      if (g.members.length === 1) others = ` ${g.members[0].name} ne verra plus rien de ce groupe.`;
+      else if (g.members.length > 1) others = ` Les ${g.members.length} autres membres ne verront plus rien de ce groupe.`;
+      if (confirm(`Supprimer « ${g.name} » pour tout le monde ?${others} C'est définitif : il faudra créer un nouveau groupe.`)) {
+        act(rerender, "top", () => friendsCall(`groups/${g.id}`, "DELETE"), `« ${g.name} » est supprimé pour tout le monde.`);
+      }
+    } }, "Supprimer le groupe");
   }
+  return h("button", { type: "button", class: "secondary small-btn danger", disabled: ui.busy, onclick: () => {
+    if (confirm(`Quitter « ${g.name} » ? Vos données partagées y seront effacées.`)) act(rerender, "top", () => friendsCall(`groups/${g.id}`, "DELETE"), `Vous avez quitté « ${g.name} ».`);
+  } }, "Quitter");
+}
+
+function groupCard(g, rerender) {
+  if (g.removedMe || g.closed) return endedCard(g, rerender);
   return h("section", { class: "card friends-group" },
     h("div", { class: "friends-head" },
       h("h2", {}, g.name, h("span", { class: `tag ${g.kind === "class" ? "test" : ""}` }, KIND_LABEL[g.kind])),
       h("div", { class: "friends-row" },
-        h("button", { type: "button", class: "small-btn", disabled: ui.busy, onclick: () => act(rerender, async () => {
+        h("button", { type: "button", class: "small-btn", disabled: ui.busy, onclick: () => act(rerender, g.id, async () => {
           const r = await friendsCall(`groups/${g.id}/invite`, "POST");
           ui.invite.set(g.id, r.code);
         }) }, "Inviter"),
-        h("button", { type: "button", class: "secondary small-btn danger", disabled: ui.busy, onclick: () => {
-          if (confirm(`Quitter « ${g.name} » ? Vos données partagées y seront effacées.`)) act(rerender, () => friendsCall(`groups/${g.id}`, "DELETE"), "Vous avez quitté le groupe.");
-        } }, "Quitter"))),
+        leaveButton(g, rerender))),
     h("p", { class: "muted small" }, g.fetchedAt ? `Vérifié ${formatAgo(g.fetchedAt)}` : "Pas encore vérifié"),
     g.error ? h("p", { class: "error-text small" }, g.error) : null,
+    messageLine(g.id),
     inviteBox(g, rerender),
     shareSettings(g, rerender),
     groupTabs(g, rerender),
@@ -279,7 +302,7 @@ function groupCard(g, rerender) {
 // ---- Bottom: relays ----
 
 function relaysCard(f, rerender) {
-  return h("details", { class: "card friends-relays" },
+  return h("details", { class: "card friends-relays", id: "friends-relays-card" },
     h("summary", {}, "Relais et confidentialité"),
     h("p", { class: "small" },
       "Les messages passent par des relais Nostr (des serveurs publics qui transmettent des messages courts). ",
@@ -288,10 +311,11 @@ function relaysCard(f, rerender) {
     h("label", { class: "field" }, h("span", {}, "Relais (un par ligne, wss://…)"),
       h("textarea", { id: "friends-relays", rows: 4, spellcheck: "false" }, f.relays.join("\n"))),
     h("div", { class: "friends-row" },
-      h("button", { type: "button", class: "small-btn", disabled: ui.busy, onclick: () => act(rerender,
+      h("button", { type: "button", class: "small-btn", disabled: ui.busy, onclick: () => act(rerender, "relays",
         () => friendsCall("profile", "PUT", { relays: document.getElementById("friends-relays").value.split(/\s+/).filter(Boolean) }), "Relais enregistrés.") }, "Enregistrer"),
       h("button", { type: "button", class: "secondary small-btn", onclick: () => (document.getElementById("friends-relays").value = f.defaultRelays.join("\n")) }, "Relais par défaut")),
-    h("p", { class: "set-hint" }, "Tous les membres d'un groupe doivent avoir au moins un relais en commun (le code d'invitation transmet les vôtres)."));
+    messageLine("relays"),
+    h("p", { class: "set-hint" }, "Chaque groupe utilise aussi les relais de son code d'invitation : changer cette liste ne coupe pas vos groupes."));
 }
 
 export default {
@@ -304,7 +328,8 @@ export default {
     return [
       h("div", { class: "view-toolbar" },
         h("button", { type: "button", class: "small-btn", disabled: ui.busy || !f.groups.length,
-          onclick: () => act(rerender, () => friendsCall("refresh", "POST"), "À jour.") }, ui.busy ? "…" : "Actualiser les groupes")),
+          onclick: () => act(rerender, "top", () => friendsCall("refresh", "POST"), "À jour.") }, ui.busy ? "…" : "Actualiser les groupes")),
+      messageLine("top"),
       introCard(f, rerender),
       f.groups.map((g) => groupCard(g, rerender)),
       createCard(rerender),

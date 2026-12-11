@@ -60,6 +60,9 @@ export function signEvent(secret: string, tags: string[][], content: string): No
 export function validEvent(e: NostrEvent): boolean {
   try {
     if (!e || typeof e.content !== "string" || !/^[0-9a-f]{64}$/.test(e.pubkey) || !/^[0-9a-f]{128}$/.test(e.sig)) return false;
+    // A validly signed event can still have any shape: the code reading it expects these.
+    if (e.kind !== APP_KIND || !Number.isInteger(e.created_at)) return false;
+    if (!Array.isArray(e.tags) || !e.tags.every((t) => Array.isArray(t) && t.every((x) => typeof x === "string"))) return false;
     if (eventHash(e) !== e.id) return false;
     return schnorr.verify(e.sig, e.id, e.pubkey);
   } catch {
@@ -108,12 +111,16 @@ export function pairKey(mySecret: string, theirPubkey: string): Buffer {
 // ---- Relays ----
 
 const TIMEOUT_MS = 8_000;
+/** Our messages are under MAX_CONTENT; ws would otherwise accept 100 MB from a relay. */
+const MAX_MESSAGE_BYTES = 1024 * 1024;
 
 function connect(url: string): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url, { handshakeTimeout: TIMEOUT_MS, headers: { "User-Agent": "repronote" } });
+    const ws = new WebSocket(url, { handshakeTimeout: TIMEOUT_MS, maxPayload: MAX_MESSAGE_BYTES, headers: { "User-Agent": "repronote" } });
+    // Always listened to: an "error" with no listener would crash the whole server.
+    // Before "open" it fails the connection; after, the socket just closes.
+    ws.on("error", reject);
     ws.once("open", () => resolve(ws));
-    ws.once("error", reject);
   });
 }
 
@@ -123,6 +130,7 @@ export async function publish(url: string, event: NostrEvent): Promise<boolean> 
   try {
     return await new Promise<boolean>((resolve) => {
       const timer = setTimeout(() => resolve(false), TIMEOUT_MS);
+      ws.once("close", () => (clearTimeout(timer), resolve(false)));
       ws.on("message", (raw) => {
         try {
           const msg = JSON.parse(String(raw));
@@ -147,6 +155,7 @@ export async function query(url: string, filter: Record<string, unknown>): Promi
   try {
     await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, TIMEOUT_MS);
+      ws.once("close", () => (clearTimeout(timer), resolve()));
       ws.on("message", (raw) => {
         try {
           const msg = JSON.parse(String(raw));
@@ -160,7 +169,7 @@ export async function query(url: string, filter: Record<string, unknown>): Promi
       });
       ws.send(JSON.stringify(["REQ", sub, filter]));
     });
-    ws.send(JSON.stringify(["CLOSE", sub]));
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(["CLOSE", sub]));
   } finally {
     ws.close();
   }

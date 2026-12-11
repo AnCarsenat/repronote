@@ -6,6 +6,25 @@ Une section par version, la plus récente en haut, écrite pour les élèves :
 ce qui change pour eux, en phrases courtes. Les titres de version
 (`## 0.6.0`) sont lus par `scripts/release-notes.mjs`.
 
+## 0.10.0
+
+### Nouveautés
+
+- Fenêtre de mise à jour plus claire : votre version et la nouvelle côte à côte, la plus récente dépliée (les précédentes repliées), la taille du téléchargement, et une barre de progression pendant l'installation.
+- Si une mise à jour échoue, repronote le dit simplement (votre version actuelle fonctionne toujours) et propose de télécharger le fichier vous-même.
+- « Amis » : un groupe appartient à son créateur. S'il le quitte (« Supprimer le groupe »), le groupe est supprimé pour tout le monde et chacun voit « Le créateur a supprimé ce groupe ».
+- « Amis » : le résultat d'une action s'affiche dans la carte concernée, et les sections ouvertes (« Ce que je partage », membres, relais) restent ouvertes.
+- Accueil : un widget qui attend une extension peut être retiré d'un clic ; si l'extension est installée mais ne se charge pas, la raison est affichée.
+
+### Corrections
+
+- « Amis » : retirer un membre ne coupe plus par erreur quelqu'un qui venait de rejoindre le groupe.
+- « Amis » : un ancien code d'invitation affiche « ce code n'est plus valable » au lieu de « vous avez été retiré(e) ».
+- « Amis » : quitter un groupe sans connexion efface quand même vos données partagées dès que la connexion revient.
+- « Amis » : un réglage changé juste après la création d'un groupe n'est plus perdu.
+- « Amis » : un groupe rejoint fonctionne même si vous avez changé vos relais (chaque groupe garde ceux de son code d'invitation).
+- Les sections dépliées (« Voir les données » des graphiques, détails d'une erreur de synchronisation…) ne se replient plus toutes seules chaque minute.
+
 ## 0.9.0
 
 ### Nouveautés

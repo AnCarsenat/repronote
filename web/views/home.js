@@ -2,7 +2,7 @@ import { widgetTypes, widgetType, defaultLayout } from "../widgets/index.js";
 import { h, formatAgo, emptyState } from "../lib.js";
 import { store, saveLayout, saveLayoutQuietly } from "../state.js";
 import { openModal } from "../components.js";
-import { extensionsReady } from "../plugins/extensions.js";
+import { extensionsReady, extensionErrors } from "../plugins/extensions.js";
 
 // Home screen: widgets in up to 3 columns. Each widget keeps the column you
 // put it in; on narrower screens columns merge (3 -> 2 -> 1) in order.
@@ -51,14 +51,27 @@ function layout() {
 /** Widgets that can be shown now. */
 const shownWidgets = () => layout().widgets.filter((w) => widgetType(w.type));
 
-/** « 1 widget attend son extension » with a link to install it. */
+/**
+ * Widgets whose extension isn't there: « l'installer », or why it doesn't load,
+ * and a way to remove those cards for good.
+ */
 function missingNotice() {
   const missing = layout().widgets.filter((w) => !widgetType(w.type) && w.type.startsWith("ext:"));
   if (!missing.length || !extensionsReady()) return null;
-  const names = [...new Set(missing.map((w) => w.type.split(":")[1]))];
+  const ids = [...new Set(missing.map((w) => w.type.split(":")[1]))];
+  const failed = extensionErrors().filter((e) => ids.includes(e.extId));
+  const count = `${missing.length} widget${missing.length > 1 ? "s" : ""}`;
+  const remove = h("button", { type: "button", class: "link-btn", onclick: () => {
+    if (confirm(`Retirer ${count} de l'accueil ?`)) update((list) => list.splice(0, list.length, ...list.filter((w) => !missing.some((m) => m.id === w.id))));
+  } }, missing.length > 1 ? "les retirer" : "le retirer");
+  if (failed.length) {
+    return h("p", { class: "small home-missing" },
+      failed.map((e) => `L'extension « ${e.name} » ne se charge pas (${e.error}). `), `${count} en attente : `,
+      h("a", { href: "#/plugins/_github-extensions" }, "la mettre à jour"), " ou ", remove, ".");
+  }
   return h("p", { class: "small home-missing" },
-    `${missing.length} widget${missing.length > 1 ? "s attendent" : " attend"} une extension (${names.join(", ")}) : `,
-    h("a", { href: "#/plugins/_github-extensions" }, "l'installer"), ".");
+    `${count} ${missing.length > 1 ? "attendent" : "attend"} une extension (${ids.join(", ")}) : `,
+    h("a", { href: "#/plugins/_github-extensions" }, "l'installer"), " ou ", remove, ".");
 }
 
 function update(change) {
