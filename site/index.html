@@ -263,6 +263,10 @@
       document.getElementById("linux-cmd").textContent = `curl -fsSL https://github.com/${REPO}/releases/download/dev-build/install-linux.sh | bash -s -- --dev`;
     }
     for (const a of document.querySelectorAll('a[href$="/releases/latest"]')) a.href = RELEASE_PAGE;
+    const link = (a, asset) => {
+      a.href = asset.browser_download_url;
+      a.title = `${asset.name} · ${(asset.size / 1048576).toFixed(0)} Mo`;
+    };
     const ua = navigator.userAgent;
     const os = /Android/i.test(ua) ? "android" : /Windows/i.test(ua) ? "windows" : /Linux|X11/i.test(ua) && !/CrOS/i.test(ua) ? "linux" : /Mac/i.test(ua) && !/iPhone|iPad/i.test(ua) && navigator.maxTouchPoints < 2 ? "mac" : null;
     const labels = { android: "Télécharger pour Android", windows: "Télécharger pour Windows", linux: "Installer sur Linux", mac: "Télécharger pour Mac", other: "Télécharger le serveur" };
@@ -274,7 +278,7 @@
       document.getElementById("main-dl-label").textContent = labels[os];
       if (os === "linux") document.getElementById("main-dl").href = "#telecharger";
     }
-    fetch(`https://api.github.com/repos/${REPO}/releases/${DEV ? "tags/dev-build" : "latest"}`, { headers: { Accept: "application/vnd.github+json" } })
+    const shown = fetch(`https://api.github.com/repos/${REPO}/releases/${DEV ? "tags/dev-build" : "latest"}`, { headers: { Accept: "application/vnd.github+json" } })
       .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
       .then((release) => {
         document.getElementById("version").textContent = DEV ? (/\d+\.\d+\.\d+-dev\.\d+/.exec(release.name ?? "")?.[0] ?? "dev") : release.tag_name;
@@ -282,10 +286,8 @@
         const find = (suffix) => release.assets.find((a) => (suffix.endsWith("-") ? a.name.startsWith(suffix) : a.name.endsWith(suffix)));
         for (const a of document.querySelectorAll("[data-asset]")) {
           const asset = find(a.dataset.asset);
-          if (asset) {
-            a.href = asset.browser_download_url;
-            a.title = `${asset.name} · ${(asset.size / 1048576).toFixed(0)} Mo`;
-          }
+          if (asset) link(a, asset);
+          else a.dataset.missing = "";
         }
         const main = os && mainAsset[os] && find(mainAsset[os]);
         if (main) document.getElementById("main-dl").href = main.browser_download_url;
@@ -296,7 +298,16 @@
     // The dev pre-release is replaced on each build, so its downloads don't add up.
     fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers: { Accept: "application/vnd.github+json" } })
       .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-      .then((releases) => {
+      .then(async (releases) => {
+        // The Mac files are added to a release later than the others: until then, offer the last version that has them.
+        await shown;
+        for (const a of DEV ? [] : document.querySelectorAll("[data-missing]")) {
+          const older = releases.find((r) => !r.draft && !r.prerelease && r.assets.some((x) => x.name.endsWith(a.dataset.asset)));
+          if (!older) continue;
+          link(a, older.assets.find((x) => x.name.endsWith(a.dataset.asset)));
+          a.append(` (${older.tag_name.replace(/^v/, "")})`);
+          if (os === "mac" && a.dataset.asset === mainAsset.mac) document.getElementById("main-dl").href = a.href;
+        }
         const total = releases.flatMap((r) => r.assets ?? []).reduce((n, a) => n + (a.download_count ?? 0), 0);
         if (total) document.getElementById("downloads").textContent = `· ${total.toLocaleString("fr-FR")} téléchargement${total > 1 ? "s" : ""}`;
       })

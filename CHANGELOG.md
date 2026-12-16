@@ -6,6 +6,16 @@ Une section par version, la plus récente en haut, écrite pour les élèves :
 ce qui change pour eux, en phrases courtes. Les titres de version
 (`## 0.6.0`) sont lus par `scripts/release-notes.mjs`.
 
+## 0.12.0
+
+### Nouveautés
+
+- Les nouvelles versions sortent plus vite sur Windows, Linux et Android : elles n'attendent plus la version Mac, ajoutée dès qu'elle est prête.
+
+### Corrections
+
+- Mac : repronote n'annonce une nouvelle version que lorsque son fichier Mac peut être téléchargé.
+
 ## 0.11.0
 
 ### Nouveautés

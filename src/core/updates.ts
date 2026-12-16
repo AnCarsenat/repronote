@@ -167,8 +167,12 @@ export async function checkForUpdates(store: Store, { force = false } = {}): Pro
     });
     if (!r.ok) throw new Error(`GitHub a répondu ${r.status}`);
     const releases: any[] = await r.json();
-    const stable = releases.find((x) => !x.draft && !x.prerelease);
-    const dev = releases.find((x) => !x.draft && x.prerelease && (x.tag_name === "dev-build" || x.tag_name === "dev")) ?? releases.find((x) => !x.draft && x.prerelease);
+    // Only releases that have this device's file: the Mac ones are added later
+    // than the rest (CI job release-mac), and announcing a version that can't be
+    // downloaded yet helps nobody. Announced at the next check after it's there.
+    const ready = releases.filter((x) => !x.draft && assetFor(x.assets ?? []));
+    const stable = ready.find((x) => !x.prerelease);
+    const dev = ready.find((x) => x.prerelease && (x.tag_name === "dev-build" || x.tag_name === "dev")) ?? ready.find((x) => x.prerelease);
     // Dev channel: whichever is highest (right after a release, it's the release).
     const release = settings.channel === "dev"
       ? [dev, stable].filter(Boolean).sort((a, b) => (isNewer(versionOf(a), versionOf(b)) ? -1 : 1))[0]
