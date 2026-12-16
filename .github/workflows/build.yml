@@ -2,6 +2,8 @@
 # - Every push / pull request: build and keep the files as workflow artifacts.
 # - Push to dev: also publish them as the rolling "dev" pre-release (version X.Y.Z-dev.<run>).
 # - A version tag (vX.Y.Z, from main): publish them as a stable GitHub release.
+# - macOS is apart: GitHub's Mac machines are few (long queues, sometimes none), so
+#   nothing waits for them. The release is published first; release-mac adds the .dmg.
 # Versions: scripts/ci-version.mjs. Branches and releases: docs/releases.md.
 name: Build
 
@@ -73,11 +75,6 @@ jobs:
           - os: windows-latest
             target: win
             files: release/*.exe
-          # Apple Silicon runner; builds both arm64 and x64 .dmg. No Apple Developer
-          # certificate: the app is ad-hoc signed (scripts/mac-adhoc-sign.cjs).
-          - os: macos-latest
-            target: mac
-            files: release/*.dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -90,12 +87,36 @@ jobs:
         shell: bash
       - run: npm run dist:${{ matrix.target }}
         env:
-          # No code signing yet: Windows shows a SmartScreen warning, macOS a Gatekeeper one.
+          # No code signing yet: Windows shows a SmartScreen warning.
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ matrix.target }}
           path: ${{ matrix.files }}
+
+  # Apple Silicon runner; builds both arm64 and x64 .dmg. No Apple Developer
+  # certificate: the app is ad-hoc signed (scripts/mac-adhoc-sign.cjs), macOS
+  # shows a Gatekeeper warning. Only for what gets published (dev, tags) or on
+  # request: a release used to queue five Mac builds, each slowing the others.
+  desktop-mac:
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node scripts/ci-version.mjs
+      - run: npm run dist:mac
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-mac
+          path: release/*.dmg
 
   android:
     needs: check
@@ -246,3 +267,36 @@ jobs:
           gh release create dev-build artifacts/repronote-* install-linux.sh \
             --prerelease --target "$GITHUB_SHA" --title "Dev $VERSION" \
             --notes-file <(node scripts/release-notes.mjs "$VERSION" dev)
+
+  # Adds the Mac files to the release published above, whenever they are ready.
+  # If no Mac machine was free: `gh run rerun <run> --failed` builds only this part.
+  release-mac:
+    needs: [desktop-mac, release, release-dev]
+    # One of the two release jobs is always skipped, which would skip this one too without !cancelled().
+    if: ${{ !cancelled() && needs.desktop-mac.result == 'success' && (needs.release.result == 'success' || needs.release-dev.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-mac
+          path: artifacts
+      - name: Add the Mac files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag=$GITHUB_REF_NAME
+          else
+            tag=dev-build
+            # A re-run may come after a newer dev build replaced this one: its release isn't ours.
+            version=$(node scripts/ci-version.mjs | sed -n 's/^REPRONOTE_VERSION=//p')
+            title=$(gh release view "$tag" --json name -q .name)
+            if [ "$title" != "Dev $version" ]; then
+              echo "The dev release is now « $title », not Dev $version: nothing to add."
+              exit 0
+            fi
+          fi
+          gh release upload "$tag" artifacts/repronote-*.dmg --clobber
