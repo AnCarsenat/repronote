@@ -1,6 +1,6 @@
-// "Emploi du temps partagé": swap timetables with friends (a share code or a
-// file, nothing goes through any server), then see side by side who is in class
-// and when everyone is free. Exports the shared week as a printable HTML page
+// "Emploi du temps partagé": timetables side by side, who is in class and when
+// everyone is free. They come from the « Amis » groups (automatic, always up to
+// date) or, for someone without a group, from a share code or file pasted here. Exports the shared week as a printable HTML page
 // or the common free slots as a calendar (.ics).
 import { h, classList, classTitle, startOfWeek, addDays, sameDay, formatShortDay, formatTime, inDuration, emptyState, DAY, formatAgo } from "../lib.js";
 import { pluginData, savePluginData, downloadFile, data as currentData, store } from "../state.js";
@@ -120,8 +120,37 @@ function people(data, s) {
 
 function personSource(p) {
   if (p.me) return "votre emploi du temps synchronisé";
-  if (p.live) return `groupe « ${p.live} » · à jour automatiquement (${formatAgo(p.sharedAt)})`;
-  return `partagé le ${new Date(p.sharedAt).toLocaleDateString("fr-FR")}`;
+  if (p.live) return `Amis, groupe « ${p.live} » · à jour automatiquement (${formatAgo(p.sharedAt)})`;
+  return `ajouté avec un code, partagé le ${new Date(p.sharedAt).toLocaleDateString("fr-FR")} · ne se met pas à jour seul`;
+}
+
+const names = (members) => members.map((m) => m.name).join(", ");
+
+/** The link with « Amis », spelled out: which groups feed this page, who is missing, and whether they see me. */
+function groupsCard() {
+  const groups = (store.state?.friends?.groups ?? []).filter((g) => !g.removedMe && !g.closed);
+  const toFriends = (text) => h("a", { class: "button secondary small-btn", href: "#/amis" }, text);
+  if (!groups.length) {
+    return h("section", { class: "card wide sh-groups" },
+      h("h2", {}, "Relié à « Amis »"),
+      h("p", {}, "Créez ou rejoignez un groupe dans l'onglet Amis : les emplois du temps de ses membres arrivent ici tout seuls et restent à jour."),
+      toFriends("Créer ou rejoindre un groupe"));
+  }
+  return h("section", { class: "card wide sh-groups" },
+    h("h2", {}, "Relié à « Amis »"),
+    h("p", { class: "muted small" }, "Les membres de vos groupes qui partagent leur emploi du temps apparaissent ici, sans code à copier."),
+    h("ul", { class: "list" }, groups.map((g) => {
+      const sharing = g.members.filter((m) => m.shared.timetable);
+      const missing = g.members.filter((m) => !m.shared.timetable);
+      return h("li", {},
+        h("div", { class: "row" }, h("strong", {}, g.name),
+          g.share.timetable
+            ? h("span", { class: "tag good" }, "Ils voient le vôtre")
+            : h("span", { class: "tag warn" }, "Ils ne voient pas le vôtre")),
+        h("div", { class: "small" }, sharing.length ? `Affichés ici : ${names(sharing)}` : "Personne n'y partage encore son emploi du temps."),
+        missing.length ? h("div", { class: "muted small" }, `Ne le partagent pas : ${names(missing)}`) : null);
+    })),
+    toFriends("Gérer les groupes et le partage"));
 }
 
 const toLesson = ([start, length, subject, room]) => {
@@ -403,7 +432,7 @@ export default {
 
     // -- Share mine --
     const shareCard = h("section", { class: "card" },
-      h("h2", {}, "Partager le mien"),
+      h("h2", {}, "Envoyer le mien par code"),
       h("label", { class: "sh-field" }, h("span", { class: "muted small" }, "Mon nom pour les autres"),
         h("input", { id: "sh-myname", type: "text", maxlength: 40, value: s.myName, placeholder: everyone[0].name, onchange: (e) => ((myCode = ""), save({ myName: e.target.value.trim() })) })),
       h("label", { class: "sh-check" },
@@ -423,7 +452,7 @@ export default {
 
     // -- Add a friend --
     const addCard = h("section", { class: "card" },
-      h("h2", {}, "Ajouter un ami"),
+      h("h2", {}, "Ajouter quelqu'un par code"),
       h("textarea", { id: "sh-paste", class: "sh-code", rows: 3, placeholder: "Collez ici le code reçu (RNEDT1:…)", oninput: (e) => (pasted = e.target.value) }, pasted),
       h("div", { class: "sh-actions" },
         h("button", { type: "button", onclick: () => importCode(pasted) }, "Ajouter"),
@@ -502,6 +531,12 @@ export default {
       h("h2", {}, "Inviter un ami qui n'a pas repronote"),
       inviteBlock(rerender, { getCode: everyone[0].lessons.length ? () => encode({ v: 1, n: everyone[0].name, t: Date.now(), l: myLessons(currentData(), s.details) }) : null }));
 
-    return h("div", { class: "grid sh" }, peopleCard, weekCard, shareCard, addCard, inviteCard);
+    // Codes are the fallback for someone without a group: folded, unless one is being used.
+    const byCode = h("details", { class: "card wide sh-bycode", id: "sh-bycode", open: Boolean(message || pasted || myCode) },
+      h("summary", {}, "Sans groupe : échanger par code ou fichier"),
+      h("p", { class: "muted small" }, "Une copie à un moment donné : il faut renvoyer un code à chaque changement. Un groupe « Amis » le fait tout seul."),
+      h("div", { class: "grid sh" }, shareCard, addCard, inviteCard));
+
+    return h("div", { class: "grid sh" }, groupsCard(), peopleCard, weekCard, byCode);
   },
 };

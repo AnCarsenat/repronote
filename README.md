@@ -226,6 +226,12 @@ Le serveur local expose une API JSON. `GET /api` en donne la liste.
 | PUT | `/api/friends/groups/:id` | `{ "name"?, "share"?: { "timetable", "homework", "tests", "grades" } }` : ce que vous partagez avec ce groupe (envoyé tout de suite) |
 | DELETE | `/api/friends/groups/:id` | Quitte le groupe (vos données partagées y sont effacées) ; pour son créateur, supprime le groupe pour tout le monde |
 | POST | `/api/friends/groups/:id/remove` | Créateur seulement : retire un membre — `{ "member" }` (le groupe change de clé) |
+| PUT | `/api/friends/groups/:id/chat` | `{ "on": true \| false }` : le créateur ouvre ou ferme la discussion, un membre y entre ou la quitte (ses messages sont effacés) |
+| GET | `/api/friends/groups/:id/chat` | Les messages de la discussion (30 jours au plus) |
+| POST | `/api/friends/groups/:id/chat` | Envoie un message — `{ "text" }` (1000 caractères au plus) |
+| POST | `/api/friends/groups/:id/chat/look` | La discussion est à l'écran : la marque comme lue et reçoit les messages en direct pendant une minute environ |
+| POST | `/api/friends/groups/:id/chat/delete` | Efface un message pour tous — `{ "author", "message" }` (le sien, ou tous pour le créateur) |
+| POST | `/api/friends/groups/:id/chat/mute` | Masque un membre sur cet appareil — `{ "member", "muted" }` |
 | PUT | `/api/friends/profile` | `{ "name"?, "relays"?: ["wss://…"] }` : votre nom dans les groupes, et les relais utilisés |
 | POST | `/api/friends/refresh` | Récupère les nouveautés des groupes et envoie les vôtres maintenant |
 | POST | `/api/download` | Transforme un contenu généré en téléchargement (`GET /api/download/:id`, 10 min) — utilisé là où les téléchargements `blob:` ne marchent pas (Android) |
@@ -256,10 +262,11 @@ Outils : `get_today`, `get_timetable`, `get_homework`, `set_homework_done`, `get
 ## Amis et classe : comment ça marche
 
 - Un groupe, c'est une **clé secrète** créée sur votre appareil. Le **code d'invitation** la contient : quiconque a le code peut lire le groupe, envoyez-le en message privé.
-- Chacun envoie ce qu'il a choisi de partager avec ce groupe, **chiffré avec la clé** (AES-256-GCM), à des **relais Nostr** : des serveurs publics qui transmettent des messages courts, sans compte. Ils ne voient qu'un contenu illisible, l'heure et une clé anonyme créée pour repronote — jamais vos données ni votre nom. Les relais se changent dans la page Amis ; chaque groupe garde aussi ceux de son code d'invitation, pour que ses membres se retrouvent toujours.
+- Chacun envoie ce qu'il a choisi de partager avec ce groupe, **chiffré avec la clé** (AES-256-GCM), à des **relais Nostr** : des serveurs publics qui transmettent des messages courts, sans compte. Ils voient un contenu illisible, l'heure, une clé anonyme créée pour repronote et, comme tout site, votre adresse IP — jamais vos données ni votre nom. Les relais se changent dans la page Amis ; chaque groupe garde aussi ceux de son code d'invitation, pour que ses membres se retrouvent toujours.
 - repronote envoie après chaque synchronisation (seulement si quelque chose a changé) et regarde les nouveautés toutes les 5 minutes : les autres reçoivent vos mises à jour même quand votre repronote est fermé.
 - Le créateur peut **retirer** quelqu'un : le groupe change de clé, la personne retirée ne voit plus rien de nouveau (elle garde ce qu'elle avait déjà vu). **Quitter** efface vos données du groupe sur les relais. Le groupe appartient à son créateur : s'il le quitte, le groupe est supprimé pour tout le monde.
-- Les amis qui partagent leur emploi du temps apparaissent aussi, à jour, dans le plugin **Emploi du temps partagé** (heures libres communes).
+- **Emploi du temps partagé** (dans Plugins) est relié à vos groupes : les membres qui partagent leur emploi du temps y apparaissent tout seuls, à jour, avec vos heures libres communes. Les codes à copier ne servent qu'à ceux qui n'ont pas de groupe.
+- **Discussion** : le créateur peut ouvrir une discussion (texte seulement) dans son groupe, et chacun choisit d'y entrer. Même chiffrement que le reste. Les messages s'effacent après 30 jours, chacun peut effacer les siens, masquer quelqu'un ou copier un message comme preuve ; le créateur peut effacer un message ou fermer la discussion. Un problème de harcèlement ? Le **3018** est gratuit, anonyme et confidentiel.
 
 ## Extensions officielles
 

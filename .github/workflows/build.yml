@@ -213,7 +213,7 @@ jobs:
         with:
           fail_on_unmatched_files: true
           files: |
-            artifacts/*
+            artifacts/repronote-*
             install-linux.sh
           body_path: ${{ runner.temp }}/notes.md
 
@@ -243,6 +243,6 @@ jobs:
             gh release delete "$tag" --cleanup-tag --yes || true
             git push origin ":refs/tags/$tag" || true
           done
-          gh release create dev-build artifacts/* install-linux.sh \
+          gh release create dev-build artifacts/repronote-* install-linux.sh \
             --prerelease --target "$GITHUB_SHA" --title "Dev $VERSION" \
             --notes-file <(node scripts/release-notes.mjs "$VERSION" dev)

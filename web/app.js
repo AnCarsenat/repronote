@@ -65,7 +65,7 @@ function renderNav(tabs, active) {
   const nav = $("nav");
   const scroll = nav.scrollLeft;
   nav.replaceChildren(...tabs.map((v) =>
-    h("a", { href: `#/${v.id}`, class: v === active ? "active" : "", "aria-current": v === active ? "page" : false, "data-id": v.id }, v.title)));
+    h("a", { href: `#/${v.id}`, class: v === active ? "active" : "", "aria-current": v === active ? "page" : false, "data-id": v.id }, v.title, v.badge?.() || null)));
   nav.scrollLeft = scroll; // the minute refresh must not jump the row back
   fitNav();
   if (active !== lastActive) {

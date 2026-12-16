@@ -4,6 +4,7 @@
 // share; what I share is chosen per group.
 import { h, emptyState, formatAgo, formatTime, relativeDay, startOfDay, sameDay, homeworkList, subjectName, fmtNum } from "../lib.js";
 import { store, friendsCall, data as currentData } from "../state.js";
+import { chatPanel } from "./friends-chat.js";
 
 const KIND_LABEL = { friends: "Amis", class: "Classe" };
 const SHARE_LABELS = [
@@ -17,6 +18,7 @@ const TABS = [
   ["homework", "Devoirs"],
   ["tests", "Évaluations"],
   ["grades", "Notes"],
+  ["chat", "Discussion"],
 ];
 
 // Transient UI state (the view is rebuilt every minute).
@@ -135,10 +137,22 @@ function nowTab(g) {
     return h("li", { class: "row" }, h("strong", {}, m.name), statusText(current, next));
   });
   if (!rows.length) return emptyState("Personne ne partage son emploi du temps dans ce groupe.");
-  return [
-    h("ul", { class: "list" }, rows),
-    h("p", { class: "small" }, h("a", { href: "#/plugins/edt-partage" }, "Comparer les semaines et trouver vos heures libres communes →")),
-  ];
+  return h("ul", { class: "list" }, rows);
+}
+
+/**
+ * This group and the « Emploi du temps partagé » plugin are the same data: say
+ * it here, whatever the tab, with who appears there and whether I do for them.
+ */
+function timetableLink(g) {
+  const sharing = g.members.filter((m) => m.shared.timetable).length;
+  let who = "personne ne partage encore le sien";
+  if (sharing === 1) who = "1 membre y apparaît";
+  else if (sharing > 1) who = `${sharing} membres y apparaissent`;
+  return h("a", { class: "friends-edt", href: "#/plugins/edt-partage" },
+    h("span", {}, h("strong", {}, "Emploi du temps partagé"),
+      h("span", { class: "muted small" }, `Relié à ce groupe : ${who}. ${g.share.timetable ? "Le vôtre est partagé." : "Le vôtre n'est pas partagé."}`)),
+    h("span", { class: "friends-edt-open" }, "Voir la semaine →"));
 }
 
 function statusText(current, next) {
@@ -198,18 +212,20 @@ function gradesTab(g) {
       : null));
 }
 
-const TAB_RENDER = { now: nowTab, homework: homeworkTab, tests: testsTab, grades: gradesTab };
+const TAB_RENDER = { now: nowTab, homework: homeworkTab, tests: testsTab, grades: gradesTab, chat: chatPanel };
 const TAB_DATA = { now: "timetable", homework: "homework", tests: "tests", grades: "grades" };
 
+const unreadBadge = (n) => (n ? h("span", { class: "unread", "aria-label": `${n} non lu${n > 1 ? "s" : ""}` }, n > 99 ? "99+" : String(n)) : null);
+
 function groupTabs(g, rerender) {
-  const available = TABS.filter(([k]) => g.members.some((m) => m.shared[TAB_DATA[k]]));
-  if (!available.length) return emptyState(g.members.length ? "Les membres ne partagent rien pour l'instant." : "Personne d'autre n'a encore rejoint ce groupe. Envoyez-leur le code d'invitation.");
+  if (!g.members.length) return emptyState("Personne d'autre n'a encore rejoint ce groupe. Envoyez-leur le code d'invitation.");
+  const available = TABS.filter(([k]) => k === "chat" || g.members.some((m) => m.shared[TAB_DATA[k]]));
   const current = available.some(([k]) => k === ui.tab.get(g.id)) ? ui.tab.get(g.id) : available[0][0];
   return [
     h("div", { class: "view-toolbar friends-tabs", role: "tablist" },
       available.map(([k, label]) => h("button", { type: "button", role: "tab", class: `chip ${k === current ? "active" : ""}`, "aria-selected": String(k === current),
-        onclick: () => (ui.tab.set(g.id, k), rerender()) }, label))),
-    h("div", { role: "tabpanel" }, TAB_RENDER[current](g)),
+        onclick: () => (ui.tab.set(g.id, k), rerender()) }, label, k === "chat" ? unreadBadge(g.chat.unread) : null))),
+    h("div", { role: "tabpanel" }, TAB_RENDER[current](g, rerender)),
   ];
 }
 
@@ -294,6 +310,7 @@ function groupCard(g, rerender) {
     messageLine(g.id),
     inviteBox(g, rerender),
     shareSettings(g, rerender),
+    timetableLink(g),
     groupTabs(g, rerender),
     membersList(g, rerender),
   );
@@ -306,7 +323,7 @@ function relaysCard(f, rerender) {
     h("summary", {}, "Relais et confidentialité"),
     h("p", { class: "small" },
       "Les messages passent par des relais Nostr (des serveurs publics qui transmettent des messages courts). ",
-      "Ils ne voient qu'un contenu chiffré, l'heure et une clé anonyme créée pour repronote, jamais vos données ni votre nom. ",
+      "Ils voient un contenu chiffré, l'heure, une clé anonyme créée pour repronote et, comme tout site, votre adresse IP : jamais vos données, vos messages ni votre nom. ",
       "La clé du groupe n'existe que dans les codes d'invitation."),
     h("label", { class: "field" }, h("span", {}, "Relais (un par ligne, wss://…)"),
       h("textarea", { id: "friends-relays", rows: 4, spellcheck: "false" }, f.relays.join("\n"))),
@@ -321,6 +338,8 @@ function relaysCard(f, rerender) {
 export default {
   id: "amis",
   title: "Amis",
+  /** Unread messages, next to the tab's name. */
+  badge: () => unreadBadge((store.state?.friends?.groups ?? []).reduce((n, g) => n + (g.chat?.unread ?? 0), 0)),
 
   render(_data, rerender) {
     const f = store.state?.friends;
