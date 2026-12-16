@@ -6,6 +6,18 @@ Une section par version, la plus récente en haut, écrite pour les élèves :
 ce qui change pour eux, en phrases courtes. Les titres de version
 (`## 0.6.0`) sont lus par `scripts/release-notes.mjs`.
 
+## 0.11.0
+
+### Nouveautés
+
+- « Amis » : une discussion dans vos groupes. Le créateur l'ouvre, chacun choisit d'y entrer. Texte seulement, chiffré, effacé après 30 jours. Vous pouvez effacer vos messages, masquer quelqu'un ou copier un message comme preuve.
+- « Emploi du temps partagé » montre qu'il est relié à « Amis » : quels groupes y apparaissent, qui ne partage pas encore le sien, et si les autres voient le vôtre. Chaque groupe y mène directement.
+
+### Corrections
+
+- « Amis » : deux changements faits coup sur coup arrivent bien tous les deux (le second pouvait être ignoré).
+- « Amis » : quitter un groupe sans connexion puis y revenir n'efface plus ce que vous partagez à nouveau.
+
 ## 0.10.0
 
 ### Nouveautés

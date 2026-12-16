@@ -64,6 +64,12 @@ const API_INDEX = {
     { method: "PUT", path: "/api/friends/groups/:id", body: "{ name?, share?: { timetable, homework, tests, grades } }", description: "Rename the group (for you) or change what you share with it (posted right away)." },
     { method: "DELETE", path: "/api/friends/groups/:id", description: "Leave the group: your shared data is replaced by an empty message on the relays. For the group's creator, this deletes the group for everyone." },
     { method: "POST", path: "/api/friends/groups/:id/remove", body: "{ member }", description: "Creator only: remove a member (the group gets a new key; they see nothing new)." },
+    { method: "PUT", path: "/api/friends/groups/:id/chat", body: "{ on: boolean }", description: "« Discussion »: the creator opens or closes it for the group; a member joins or leaves it (leaving erases their messages)." },
+    { method: "GET", path: "/api/friends/groups/:id/chat", description: "The discussion's messages (30 days at most), once joined." },
+    { method: "POST", path: "/api/friends/groups/:id/chat", body: "{ text }", description: "Send a message (text only, 1000 characters)." },
+    { method: "POST", path: "/api/friends/groups/:id/chat/look", description: "The discussion is on screen: marks it read and receives messages live for about a minute." },
+    { method: "POST", path: "/api/friends/groups/:id/chat/delete", body: "{ author, message }", description: "Take a message down for everyone: your own, or anyone's for the group's creator." },
+    { method: "POST", path: "/api/friends/groups/:id/chat/mute", body: "{ member, muted: boolean }", description: "Hide a member's messages on this device only." },
     { method: "PUT", path: "/api/friends/profile", body: "{ name?, relays?: string[] }", description: "Name shown to your groups, and the relays (wss://) used to exchange messages." },
     { method: "POST", path: "/api/friends/refresh", description: "Fetch the groups' updates and post yours now." },
     { method: "PUT", path: "/api/plugins/:id", body: "any JSON (max 3 MB)", description: "Data saved by a plugin (e.g. friends' timetables). Returned in /api/state under plugins." },
@@ -446,9 +452,24 @@ async function fetchContacts(): Promise<any[]> {
 }
 
 /** MCP over HTTP (stateless): AI assistants connect to http://127.0.0.1:<port>/mcp. */
+/** « Discussion » of a group; errors are handled by handleFriends. */
+async function handleChat(req: IncomingMessage, res: ServerResponse, id: string, action: string) {
+  if (!action && req.method === "GET") return json(res, friends.messages(id));
+  const body = req.method === "POST" || req.method === "PUT" ? await readJson(req) : null;
+  if (!action && req.method === "PUT") await friends.setChat(id, body?.on === true);
+  else if (!action && req.method === "POST") await friends.sendMessage(id, body?.text);
+  else if (action === "/look" && req.method === "POST") friends.lookAtChat(id);
+  else if (action === "/delete" && req.method === "POST") await friends.removeMessage(id, String(body?.author ?? ""), String(body?.message ?? ""));
+  else if (action === "/mute" && req.method === "POST") await friends.muteMember(id, String(body?.member ?? ""), body?.muted === true);
+  else return json(res, { error: "Not found" }, 404);
+  return json(res, { ok: true });
+}
+
 /** « Amis » routes (src/friends/). Errors meant for the student come back as { error } in French. */
 async function handleFriends(req: IncomingMessage, res: ServerResponse, path: string) {
   try {
+    const chat = path.match(/^\/api\/friends\/groups\/([0-9a-f]{16})\/chat(\/look|\/delete|\/mute)?$/);
+    if (chat) return await handleChat(req, res, chat[1], chat[2] ?? "");
     const group = path.match(/^\/api\/friends\/groups\/([0-9a-f]{16})(\/invite|\/remove)?$/);
     if (path === "/api/friends/groups" && req.method === "POST") {
       const body = await readJson(req);

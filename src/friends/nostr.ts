@@ -50,8 +50,21 @@ export const publicKeyOf = (secret: string) => hex(schnorr.getPublicKey(secret))
 const eventHash = (e: Omit<NostrEvent, "id" | "sig">) =>
   createHash("sha256").update(JSON.stringify([0, e.pubkey, e.created_at, e.kind, e.tags, e.content])).digest("hex");
 
+/**
+ * Relays keep the latest event per tag, and times are in whole seconds: of two
+ * posts made in the same second, they may keep the first (so something just
+ * unticked or deleted would stay). Each post is therefore dated after the last.
+ */
+const lastDated = new Map<string, number>();
+function nextTime(tag: string): number {
+  const at = Math.max(Math.floor(Date.now() / 1000), (lastDated.get(tag) ?? 0) + 1);
+  lastDated.set(tag, at);
+  return at;
+}
+
 export function signEvent(secret: string, tags: string[][], content: string): NostrEvent {
-  const unsigned = { pubkey: publicKeyOf(secret), created_at: Math.floor(Date.now() / 1000), kind: APP_KIND, tags, content };
+  const tag = tags.find((t) => t[0] === "d")?.[1] ?? "";
+  const unsigned = { pubkey: publicKeyOf(secret), created_at: nextTime(tag), kind: APP_KIND, tags, content };
   const id = eventHash(unsigned);
   return { ...unsigned, id, sig: hex(schnorr.sign(id, secret, randomBytes(32))) };
 }
@@ -75,7 +88,7 @@ export function validEvent(e: NostrEvent): boolean {
 export const newGroupKey = () => randomBytes(32).toString("base64url");
 
 /** Public tag of a group on the relays: derived from the key, so it says nothing about the group. */
-export const groupTag = (key: string, label: "data" | "rekey") =>
+export const groupTag = (key: string, label: "data" | "rekey" | "chat") =>
   createHmac("sha256", Buffer.from(key, "base64url")).update(`repronote/friends/1/${label}`).digest("hex").slice(0, 40);
 
 /** gzip + AES-256-GCM: base64url(iv | ciphertext | tag). */
@@ -174,4 +187,38 @@ export async function query(url: string, filter: Record<string, unknown>): Promi
     ws.close();
   }
   return events.filter(validEvent);
+}
+
+/**
+ * Stays connected and reports matching events as they arrive (first the ones
+ * the relay already has). Used only while a discussion is on screen.
+ */
+export function watch(url: string, filter: Record<string, unknown>, onEvent: (e: NostrEvent) => void): { alive: () => boolean; stop: () => void } {
+  let ws: WebSocket | null = null;
+  let stopped = false;
+  let over = false;
+  connect(url).then(
+    (socket) => {
+      if (stopped) return socket.close();
+      ws = socket;
+      const sub = randomBytes(6).toString("hex");
+      socket.once("close", () => (over = true));
+      socket.on("message", (raw) => {
+        try {
+          const msg = JSON.parse(String(raw));
+          if (msg[0] === "EVENT" && msg[1] === sub && validEvent(msg[2])) onEvent(msg[2]);
+          if (msg[0] === "CLOSED" && msg[1] === sub) socket.close();
+        } catch {}
+      });
+      socket.send(JSON.stringify(["REQ", sub, filter]));
+    },
+    () => (over = true),
+  );
+  return {
+    alive: () => !over && !stopped,
+    stop() {
+      stopped = true;
+      ws?.close();
+    },
+  };
 }

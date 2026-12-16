@@ -289,7 +289,7 @@ export async function saveUpdateSettings(settings) {
  * Calls a /api/friends/… route and reloads the state. Returns the route's
  * answer; throws the server's French message when it refuses.
  */
-export async function friendsCall(path, method = "POST", body) {
+export async function friendsCall(path, method = "POST", body, { quiet = false } = {}) {
   const res = await fetch(`/api/friends/${path}`, {
     method,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
@@ -297,6 +297,6 @@ export async function friendsCall(path, method = "POST", body) {
   });
   const answer = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(answer.error ?? `HTTP ${res.status}`);
-  await refresh();
+  if (!quiet) await refresh(); // quiet: the discussion redraws itself, not the whole page
   return answer;
 }
