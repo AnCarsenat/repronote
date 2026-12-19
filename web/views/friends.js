@@ -215,7 +215,7 @@ function gradesTab(g) {
 const TAB_RENDER = { now: nowTab, homework: homeworkTab, tests: testsTab, grades: gradesTab, chat: chatPanel };
 const TAB_DATA = { now: "timetable", homework: "homework", tests: "tests", grades: "grades" };
 
-const unreadBadge = (n) => (n ? h("span", { class: "unread", "aria-label": `${n} non lu${n > 1 ? "s" : ""}` }, n > 99 ? "99+" : String(n)) : null);
+const unreadBadge = (n) => (n ? h("span", { class: "count-badge", "aria-label": `${n} non lu${n > 1 ? "s" : ""}` }, n > 99 ? "99+" : String(n)) : null);
 
 function groupTabs(g, rerender) {
   if (!g.members.length) return emptyState("Personne d'autre n'a encore rejoint ce groupe. Envoyez-leur le code d'invitation.");

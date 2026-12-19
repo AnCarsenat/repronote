@@ -1248,7 +1248,8 @@ button.seg:focus-visible, a.seg:focus-visible { outline: 2px solid var(--accent)
 .friends-edt:hover { border-color: var(--accent); }
 .friends-edt > span:first-child { display: flex; flex-direction: column; }
 .friends-edt-open { color: var(--accent); font-weight: 600; white-space: nowrap; }
-.unread { display: inline-block; min-width: 18px; margin-left: 6px; padding: 1px 5px; border-radius: 9px; background: var(--accent); color: var(--card); font-size: 0.72rem; font-weight: 700; line-height: 16px; text-align: center; }
+/* Count of unread messages (tab, Discussion). Not ".unread": news items already use that class. */
+.count-badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 1px 5px; border-radius: 9px; background: var(--accent); color: var(--card); font-size: 0.72rem; font-weight: 700; line-height: 16px; text-align: center; }
 .sh-groups .button { margin-top: 10px; }
 .sh-bycode > summary { cursor: pointer; font-weight: 600; }
 .sh-bycode > .grid { margin-top: 12px; }

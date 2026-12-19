@@ -6,6 +6,12 @@ Une section par version, la plus récente en haut, écrite pour les élèves :
 ce qui change pour eux, en phrases courtes. Les titres de version
 (`## 0.6.0`) sont lus par `scripts/release-notes.mjs`.
 
+## 0.13.0
+
+### Corrections
+
+- Informations : les informations non lues sont de nouveau lisibles (depuis la 0.11, elles s'affichaient en violet, centrées, avec un texte presque invisible).
+
 ## 0.12.0
 
 ### Nouveautés

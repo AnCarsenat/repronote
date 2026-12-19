@@ -111,6 +111,7 @@ Write throwaway test scripts in a scratch folder, not in the repo.
   - never re-create an iframe you want to keep: return the same node, wrapped in `keepAlive()` (`web/lib.js`) so the rebuild moves it without reloading it.
 - **CSS:**
   - `web/style.css` is one long file, and an unclosed `@media` block once made a whole section phone-only. Check braces after editing.
+  - Class names are global: a new generic one (`.unread` for a counter) restyled every element already using it (unread news turned into purple, centred, unreadable buttons). Grep `web/` for a class before adding it; prefer a specific name (`.count-badge`).
   - Later rules win: a generic `.segmented { display: … }` defined later overrode an earlier `.tt-span { display: none }`. Prefer more specific selectors to fix precedence.
 - **Pronote ids change every session.** Match homework, news and grades by content keys, never by `id` across syncs.
 - **The ENT keeps you logged in with session cookies.** Closing the login browser drops them; `session-cookies.ts` saves and restores them. Don't remove it.

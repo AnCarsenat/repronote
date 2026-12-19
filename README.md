@@ -20,7 +20,7 @@
 - **Devoirs à cocher**, dans une liste qui défile jusqu'à la fin de l'année, et un graphique de la charge de travail.
 - **Vraie moyenne générale** : coefficients des matières, bonus, préréglages bac et brevet.
 - **Plugins** : les **calculateurs** (bac, brevet, « où gagner des points »), l'**emploi du temps partagé** (échangez vos emplois du temps avec vos amis : qui est en cours, quand vous êtes libres ensemble, export PDF / HTML / agenda), et des plugins et widgets de la communauté installés depuis GitHub, chacun dans un bac à sable.
-- **Amis et classe** : créez un groupe d'amis ou de classe avec un code d'invitation, et partagez votre emploi du temps, vos devoirs, vos évaluations ou vos notes (vous choisissez, groupe par groupe). Tout se met à jour seul, **chiffré de bout en bout**, sans compte ni serveur à nous (voir plus bas).
+- **Amis et classe** : créez un groupe d'amis ou de classe avec un code d'invitation, et partagez votre emploi du temps, vos devoirs, vos évaluations ou vos notes (vous choisissez, groupe par groupe). Tout se met à jour seul, **chiffré de bout en bout**, sans compte ni serveur à nous (voir plus bas). Le créateur peut aussi y ouvrir une **discussion** (texte seulement, effacée après 30 jours).
 - **Extensions officielles**, à installer si vous en avez besoin : par exemple le **menu de la cantine** ([repronote-canthoche](https://github.com/AnCarsenat/repronote-canthoche), pour canthoche.fr et les autres sites Cant'Hoche).
 - **Widget Note** sur l'accueil, en Markdown simple mis en forme pendant la frappe.
 - **Statistiques** : évolution de la moyenne, matière par matière.
