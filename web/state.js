@@ -28,11 +28,18 @@ async function call(path, options = {}) {
 
 // Changes shown on screen but not yet saved on the server (debounced): a
 // refresh arriving in between must not bring back the old values.
-const unsaved = { layout: undefined, subjectSettings: undefined, plugins: new Map() };
+const unsaved = { layout: undefined, subjectSettings: undefined, plugins: new Map(), notes: new Map() };
 function keepUnsaved(state) {
   if (!state) return state;
   if (unsaved.layout !== undefined) state.layout = unsaved.layout;
   if (unsaved.subjectSettings !== undefined) state.subjectSettings = unsaved.subjectSettings;
+  if (unsaved.notes.size) {
+    state.personalNotes = { ...(state.personalNotes ?? {}) };
+    for (const [key, note] of unsaved.notes) {
+      if (note) state.personalNotes[key] = note;
+      else delete state.personalNotes[key];
+    }
+  }
   if (unsaved.plugins.size) state.plugins = { ...(state.plugins ?? {}), ...Object.fromEntries(unsaved.plugins) };
   return state;
 }
@@ -139,6 +146,26 @@ export function saveLayoutQuietly(layout) {
   if (!store.state) return;
   store.state.layout = layout;
   queueLayoutSave(layout, 600);
+}
+
+// ---- Personal notes on homework and lessons ----
+const noteTimers = new Map();
+
+/** Saves a personal note (empty text deletes it), half a second after the last keystroke. */
+export function savePersonalNote(key, text, label) {
+  if (!store.state) return;
+  const note = text.trim() ? { text, label, at: Date.now() } : null;
+  unsaved.notes.set(key, note);
+  keepUnsaved(store.state);
+  clearTimeout(noteTimers.get(key));
+  noteTimers.set(key, setTimeout(() => {
+    call("/api/personal-notes", { method: "PUT", body: JSON.stringify({ key, text, label }) })
+      .then(() => unsaved.notes.get(key) === note && unsaved.notes.delete(key))
+      .catch(() => {
+        store.serverDown = true;
+        emit();
+      });
+  }, 500));
 }
 
 // ---- Subject coefficients for the overall average ----

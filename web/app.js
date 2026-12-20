@@ -12,6 +12,7 @@ import news from "./views/news.js";
 import documents from "./views/documents.js";
 import account from "./views/account.js";
 import friends from "./views/friends.js";
+import search from "./views/search.js";
 import stats from "./views/stats.js";
 import settings, { setViews } from "./views/settings.js";
 import welcome from "./views/welcome.js";
@@ -19,7 +20,7 @@ import "./notifications.js";
 import { caretOffset, setCaret } from "./md-editor.js";
 import { updateBanner, watchUpdate } from "./updates.js";
 
-const views = [home, timetable, homework, grades, stats, friends, plugins, resources, notebook, news, documents, account, settings];
+const views = [home, timetable, homework, grades, stats, friends, plugins, resources, notebook, news, documents, account, settings, search];
 setViews(() => views);
 const $ = (id) => document.getElementById(id);
 
@@ -39,16 +40,20 @@ function renderHeader() {
 
   const view = currentView();
   // Réglages has its own ⚙ button in the top bar.
-  renderNav(orderedViews(views).filter((v) => v !== settings && (!isTabHidden(v.id) || v === view)), view);
+  renderNav(orderedViews(views).filter((v) => v !== settings && !v.noTab && (!isTabHidden(v.id) || v === view)), view);
 
   const s = store.state;
-  const syncBtn = h("button", { type: "button", class: "secondary small-btn", disabled: Boolean(store.busy), onclick: syncNow },
-    store.busy === "sync" || s?.syncing ? "Synchronisation…" : "Actualiser");
+  const syncing = store.busy === "sync" || s?.syncing;
+  // On a phone only the ⟳ shows (style.css): the name, ⟳, 🔎 and ⚙ fit on one line.
+  const syncBtn = h("button", { type: "button", class: `secondary small-btn sync-btn ${syncing ? "spinning" : ""}`, disabled: Boolean(store.busy), onclick: syncNow,
+    "aria-label": syncing ? "Synchronisation en cours" : "Actualiser", title: "Actualiser" },
+    h("span", { class: "sync-label" }, syncing ? "Synchronisation…" : "Actualiser"), h("span", { class: "sync-icon", "aria-hidden": "true" }, "⟳"));
   $("status").replaceChildren(...[
     h("span", { class: `dot ${s?.lastSync?.ok === false || store.serverDown ? "bad" : "ok"}` }),
     h("span", { class: "muted small" }, `Synchro ${formatAgo(s?.lastSuccessfulSync)}${s?.pending ? ` · ${s.pending} action(s) en attente` : ""}`),
     syncBtn,
     s?.pronoteURL ? h("a", { class: "button secondary small-btn", href: `${s.pronoteURL}/eleve.html`, target: "_blank", rel: "noreferrer", title: "Ouvrir Pronote dans le navigateur" }, "Pronote ↗") : null,
+    h("a", { href: "#/recherche", class: `icon-btn ${view === search ? "active" : ""}`, title: "Rechercher (touche /)", "aria-label": "Rechercher" }, "🔎"),
     h("a", { href: "#/settings", class: `icon-btn settings-link ${view === settings ? "active" : ""}`, title: "Réglages", "aria-label": "Réglages" }, "⚙"),
   ].filter(Boolean));
 }
@@ -244,6 +249,14 @@ function render() {
 
 subscribe(render);
 onSettings(render);
+// « / » opens the search from anywhere (not while typing).
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  e.preventDefault();
+  if (location.hash !== "#/recherche") location.hash = "#/recherche"; // the page focuses its box
+  else document.getElementById("search-q")?.focus();
+});
+
 window.addEventListener("hashchange", () => {
   if (location.hash === "#/simulateurs") history.replaceState(null, "", "#/plugins/calculateurs");
   render();

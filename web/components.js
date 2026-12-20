@@ -1,6 +1,39 @@
 // Pieces reused by several views and widgets.
-import { h, FILE_KIND, subjectName, htmlToText, formatTime, formatDay, classTitle, subjectColor, looksLikeTest, sameDay, homeworkList } from "./lib.js";
-import { setHomeworkDone, data as currentData, store } from "./state.js";
+import { h, FILE_KIND, subjectName, htmlToText, formatTime, formatDay, classTitle, subjectColor, looksLikeTest, sameDay, homeworkList, homeworkKey } from "./lib.js";
+import { setHomeworkDone, savePersonalNote, data as currentData, store } from "./state.js";
+
+// ---- Personal notes ----
+//
+// A few words of one's own on a homework item or a lesson. Kept on this device
+// (src/store/personal-notes.ts). Keys follow the content, not Pronote's ids.
+
+export const homeworkNoteKey = (a) => `hw:${homeworkKey(a)}`;
+export const lessonNoteKey = (c) => `cl:${c.subject?.name ?? classTitle(c)}|${new Date(c.startDate).toISOString()}`;
+export const personalNote = (key) => store.state?.personalNotes?.[key] ?? null;
+
+const editingNotes = new Set();
+
+/** The note, or a discreet « ajouter » link; it edits in place (the page around it isn't rebuilt). */
+export function noteBox(key, label) {
+  const box = h("div", { class: "pnote" });
+  const id = `pnote-${[...key].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36)}`;
+  const draw = (opening = false) => {
+    const note = personalNote(key);
+    if (editingNotes.has(key)) {
+      const area = h("textarea", { id, rows: 2, maxlength: "2000", class: "pnote-input", placeholder: "Votre note (seulement sur cet appareil)",
+        "aria-label": `Note perso : ${label}`, oninput: (e) => savePersonalNote(key, e.target.value, label) }, note?.text ?? "");
+      box.replaceChildren(area, h("button", { type: "button", class: "link-btn small", onclick: () => (editingNotes.delete(key), draw()) }, "Fermer"));
+      // Opened by a click: focus now, so the very first key typed lands in it.
+      if (box.isConnected && opening) area.focus({ preventScroll: true });
+    } else if (note) {
+      box.replaceChildren(h("button", { type: "button", class: "pnote-text", title: "Modifier ma note", onclick: () => (editingNotes.add(key), draw(true)) }, `📝 ${note.text}`));
+    } else {
+      box.replaceChildren(h("button", { type: "button", class: "link-btn small pnote-add", onclick: () => (editingNotes.add(key), draw(true)) }, "＋ Note perso"));
+    }
+  };
+  draw();
+  return box;
+}
 
 /**
  * Link to a Pronote file through the local server, which renews the link
@@ -34,6 +67,7 @@ export function homeworkItem(a, { showDate = false } = {}) {
         showDate ? h("span", { class: "muted small" }, a.deadline.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })) : null,
       ),
       text ? h("div", { class: "desc" }, text) : null,
+      noteBox(homeworkNoteKey(a), `Devoir de ${subjectName(a.subject?.name)} pour le ${a.deadline.toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}`),
       a.attachments?.length
         ? h("div", { class: "files" },
             a.attachments.map((f) => fileLink(f)),
@@ -131,6 +165,8 @@ export function openClassDetails(c) {
         c.exempted ? h("span", { class: "tag" }, "Dispensé") : null,
       ),
     ),
+    h("section", { class: "detail-section" }, h("h3", {}, "Ma note"),
+      noteBox(lessonNoteKey(c), `Cours de ${classTitle(c)} du ${c.startDate.toLocaleDateString("fr-FR", { day: "numeric", month: "long" })} à ${formatTime(c.startDate)}`)),
     h("div", { class: "detail-grid" },
       row("Professeur", (c.teacherNames ?? []).join(", ")),
       row("Personnel", (c.personalNames ?? []).join(", ")),

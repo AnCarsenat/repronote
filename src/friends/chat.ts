@@ -22,6 +22,8 @@ export type Chat = {
   hide: string[];
   muted: string[];
   joinedAt: number;
+  /** Per member: time of the latest message already notified (survives a key change). */
+  heard?: Record<string, number>;
   posted?: { hash: string; at: number };
 };
 
@@ -40,6 +42,20 @@ export const cleanText = (x: unknown) =>
     .join("")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+
+/** A group's presentation (creator only): a one-line description and a Markdown README. */
+export type About = { description: string; readme: string };
+export const MAX_DESCRIPTION = 200;
+export const MAX_README = 8000;
+
+/** Same cleaning as messages (no control or text-reversing characters), with its own limits. */
+export function cleanAbout(raw: any): About | undefined {
+  const strip = (x: unknown, max: number) =>
+    [...String(x ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ")].slice(0, max).join("").trim();
+  const description = strip(raw?.description ?? raw?.d, MAX_DESCRIPTION).replace(/\s+/g, " ");
+  const readme = strip(raw?.readme ?? raw?.r, MAX_README).replace(/\n{4,}/g, "\n\n\n");
+  return description || readme ? { description, readme } : undefined;
+}
 
 /** Recent messages only: old ones are erased everywhere, not just hidden. */
 export const recent = (msgs: ChatMessage[]) => msgs.filter((m) => m.t > Date.now() - KEEP_MS).slice(-MAX_MESSAGES);

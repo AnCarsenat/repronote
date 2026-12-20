@@ -194,7 +194,7 @@ function tabStatus(locked, hidden) {
 }
 
 function tabs(s) {
-  const views = orderedViews(allViews());
+  const views = orderedViews(allViews()).filter((v) => !v.noTab);
   const save = (list) => setSetting("tabOrder", list.map((v) => v.id));
   const move = (i, delta) => {
     const list = [...views];
@@ -430,6 +430,7 @@ const KINDS = [
   ["homework", "Nouveaux devoirs"],
   ["news", "Nouvelles informations"],
   ["canceled", "Cours annulés"],
+  ["message", "Messages de vos groupes (Amis)"],
 ];
 let notifyMsg = null; // { kind: "ok" | "bad", text }
 let newHook = { url: "", name: "" };
@@ -453,7 +454,7 @@ function notificationsCategory() {
       h("h3", {}, "Me prévenir pour"),
       KINDS.map(([kind, label]) =>
         row(label, null, toggle(`set-notify-${kind}`, n.kinds[kind], (v) => save({ kinds: { ...n.kinds, [kind]: v } })), { id: `set-notify-${kind}` })),
-      h("p", { class: "set-hint" }, "Vérifié à chaque synchronisation (toutes les 30 minutes tant que repronote est ouvert)."),
+      h("p", { class: "set-hint" }, "Vérifié à chaque synchronisation (toutes les 30 minutes tant que repronote est ouvert). Les messages de vos groupes : chaque minute, et seulement sur cet appareil, jamais envoyés aux webhooks."),
     ),
     h("div", { class: "set-group" },
       h("h3", {}, "Sur cet appareil"),

@@ -22,6 +22,62 @@ function setSubject(name, change) {
   saveSubjectSettings(all);
 }
 
+// ---- Goals: « je vise 14 en maths » ----
+
+/** A grade on 20, coefficient `coef`, added to the subject's grades (what-if). */
+const fakeGrade = (points, coef) => ({ value: { kind: 0, points }, outOf: { kind: 0, points: 20 }, isOutOf20: true, coefficient: coef });
+
+/**
+ * The lowest mark on 20 that brings the subject to `goal`, with `count` more
+ * grades of coefficient `coef` (all the same mark), or null if 20 isn't enough.
+ * Through estimateAverage, so bonus and optional grades follow Pronote's rules.
+ */
+function neededMark(list, goal, coef, count) {
+  const reach = (v) => (estimateAverage([...list, ...Array.from({ length: count }, () => fakeGrade(v, coef))]) ?? 0) >= goal - 1e-9;
+  if (!reach(20)) return null;
+  let lo = 0;
+  let hi = 20;
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (reach(mid)) hi = mid;
+    else lo = mid;
+  }
+  return Math.ceil(hi * 4) / 4; // to the quarter point, rounded up: the mark to really get
+}
+
+function goalLine(s) {
+  const goal = s.goal;
+  const coef = s.goalCoef;
+  const now = estimateAverage(s.list);
+  let text;
+  let cls = "muted";
+  if (now !== null && now >= goal) {
+    const floor = neededMark(s.list, goal, coef, 1);
+    text = floor === 0 ? "Objectif atteint ✓ : même un 0 à la prochaine note ne vous ferait pas passer en dessous." : `Objectif atteint ✓ : il vous suffit d'au moins ${fmtNum(floor)}/20 à la prochaine note pour le garder.`;
+    cls = "good-text";
+  } else {
+    const one = neededMark(s.list, goal, coef, 1);
+    const two = one === null ? neededMark(s.list, goal, coef, 2) : null;
+    if (one !== null) text = `Il faut ${fmtNum(one)}/20 à la prochaine note.`;
+    else if (two !== null) text = `Pas en une note : il faudrait deux notes à ${fmtNum(two)}/20.`;
+    else text = "Hors de portée sur cette période, même avec deux 20.";
+  }
+  return h("p", { class: `small goal-result ${cls}` }, text, h("span", { class: "muted" }, ` (prochaine note coef. ${fmtNum(coef)})`));
+}
+
+function goalRow(s) {
+  return h("div", { class: "goal" },
+    h("label", { class: "goal-input" }, h("span", { class: "small" }, "Objectif"),
+      h("input", { type: "number", min: "0", max: "20", step: "0.5", value: s.goal ?? "", placeholder: "—", id: `goal-${s.name}`, "aria-label": `Objectif en ${s.name}`,
+        onchange: (e) => setSubject(s.name, { goal: e.target.value === "" ? undefined : Math.min(20, Math.max(0, Number(e.target.value))) }) }),
+      h("span", { class: "muted small" }, "/20")),
+    s.goal !== undefined
+      ? h("select", { class: "goal-coef", "aria-label": `Coefficient de la prochaine note en ${s.name}`, onchange: (e) => setSubject(s.name, { goalCoef: Number(e.target.value) }) },
+          [0.5, 1, 2, 3, 4].map((c) => h("option", { value: String(c), selected: c === s.goalCoef }, `coef. ${fmtNum(c)}`)))
+      : null,
+    s.goal !== undefined ? goalLine(s) : null);
+}
+
 export default {
   id: "notes",
   title: "Notes",
@@ -57,6 +113,8 @@ export default {
         average: official ?? estimate,
         coef: settings[name]?.coef ?? 1,
         mode: settings[name]?.mode ?? "normal",
+        goal: Number.isFinite(settings[name]?.goal) ? settings[name].goal : undefined,
+        goalCoef: Number.isFinite(settings[name]?.goalCoef) ? settings[name].goalCoef : 1,
       };
     });
     const overall = isNumber(overview.overallAverage) ? overview.overallAverage.points : overallAverage(subjects, settings);
@@ -167,6 +225,7 @@ export default {
                   : null,
               ].filter(Boolean).join(" · "),
             ),
+            goalRow(s),
             h("ul", { class: "list" },
               s.list.map((g) => {
                 const n = on20(g);

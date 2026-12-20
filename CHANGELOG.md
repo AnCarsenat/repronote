@@ -6,6 +6,22 @@ Une section par version, la plus récente en haut, écrite pour les élèves :
 ce qui change pour eux, en phrases courtes. Les titres de version
 (`## 0.6.0`) sont lus par `scripts/release-notes.mjs`.
 
+## 0.13.0
+
+### Nouveautés
+
+- **Recherche** dans tout repronote : devoirs, informations, cours, contenus, notes, documents et vos notes perso. Le bouton 🔎 en haut, ou la touche « / » depuis n'importe quelle page.
+- **Notes perso** sur un devoir ou un cours (« apporter la calculatrice »), gardées sur votre appareil.
+- **📅 Mon agenda** (Emploi du temps) : vos cours et évaluations dans votre agenda. Sur l'ordinateur, un abonnement qui reste à jour ; pour le téléphone ou Google Agenda, un fichier à ouvrir.
+- **Objectifs** dans Notes : « je vise 14 » en maths, et repronote dit la note qu'il vous faut au prochain contrôle.
+- « Amis » : une notification quand quelqu'un écrit dans une discussion (sur votre appareil seulement, jamais par les webhooks).
+- « Amis » : le créateur d'un groupe peut lui donner une description et une page de présentation (titres, listes, liens).
+
+### Corrections
+
+- Sur téléphone, « Actualiser » devient ⟳ pour que le haut de la page tienne sur une ligne avec 🔎 et ⚙.
+- Informations : les informations non lues sont de nouveau lisibles (depuis la 0.11, elles s'affichaient en violet, centrées, avec un texte presque invisible).
+
 ## 0.12.0
 
 ### Nouveautés

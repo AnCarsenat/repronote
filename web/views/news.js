@@ -51,6 +51,12 @@ export default {
       (filter === "all" || !i.read) &&
       (!category || i.category === category) &&
       (!q || `${i.title} ${i.author} ${htmlToText(i.content ?? "")}`.toLowerCase().includes(q)));
+    // Opened from the search: #/infos/<key> selects that one.
+    const linked = /^#\/infos\/(.+)$/.exec(location.hash);
+    if (linked) {
+      selected = decodeURIComponent(linked[1]);
+      history.replaceState(null, "", "#/infos");
+    }
     const current = items.find((i) => i.key === selected) ?? null;
 
     const chip = (value, label) =>
