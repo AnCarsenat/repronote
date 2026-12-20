@@ -5,6 +5,7 @@
 import { h, emptyState, formatAgo, formatTime, relativeDay, startOfDay, sameDay, homeworkList, subjectName, fmtNum } from "../lib.js";
 import { store, friendsCall, data as currentData } from "../state.js";
 import { chatPanel } from "./friends-chat.js";
+import { createEditor, markdownView } from "../md-editor.js";
 
 const KIND_LABEL = { friends: "Amis", class: "Classe" };
 const SHARE_LABELS = [
@@ -30,6 +31,7 @@ const ui = {
   createKind: "friends",
   createName: "",
   joinCode: "",
+  about: new Map(), // group id -> { description, readme } being edited (creator)
 };
 
 /** Runs an action; its result is shown in the card `where` (on a phone the top of the page is far away). */
@@ -294,6 +296,43 @@ function leaveButton(g, rerender) {
   } }, "Quitter");
 }
 
+/** The creator's description and README. The creator edits them here. */
+function aboutSection(g, rerender) {
+  const draft = ui.about.get(g.id);
+  if (draft) return aboutEditor(g, draft, rerender);
+  const readme = g.about?.readme;
+  return [
+    readme
+      ? h("details", { class: "friends-about", id: `friends-about-${g.id}` },
+          h("summary", {}, "À propos du groupe"),
+          markdownView(readme))
+      : null,
+    g.admin
+      ? h("button", { type: "button", class: "link-btn small friends-about-edit", onclick: () => {
+          ui.about.set(g.id, { description: g.about?.description ?? "", readme: g.about?.readme ?? "" });
+          rerender();
+        } }, g.about ? "Modifier la présentation" : "Ajouter une description et une page de présentation")
+      : null,
+  ];
+}
+
+function aboutEditor(g, draft, rerender) {
+  const save = () => act(rerender, g.id, async () => {
+    await friendsCall(`groups/${g.id}`, "PUT", { about: draft });
+    ui.about.delete(g.id);
+  }, "Présentation enregistrée et envoyée aux membres.");
+  return h("div", { class: "friends-about-form" },
+    h("label", { class: "field" }, h("span", {}, "Description (une ligne)"),
+      h("input", { type: "text", id: `friends-desc-${g.id}`, maxlength: 200, value: draft.description, placeholder: "Ex. : la TG3, pour les devoirs et les révisions",
+        oninput: (e) => (draft.description = e.target.value) })),
+    h("div", { class: "field" }, h("span", {}, "Page de présentation (Markdown : # titre, **gras**, - liste, [lien](https://…))"),
+      createEditor(draft.readme, (text) => (draft.readme = text), { id: `friends-readme-${g.id}`, placeholder: "Règles du groupe, liens utiles (agenda de la classe, cours…)", className: "friends-readme-editor" })),
+    h("p", { class: "set-hint" }, "Tous les membres la voient, chiffrée comme le reste. 8000 caractères au plus."),
+    h("div", { class: "friends-row" },
+      h("button", { type: "button", class: "small-btn", disabled: ui.busy, onclick: save }, "Enregistrer"),
+      h("button", { type: "button", class: "secondary small-btn", onclick: () => (ui.about.delete(g.id), rerender()) }, "Annuler")));
+}
+
 function groupCard(g, rerender) {
   if (g.removedMe || g.closed) return endedCard(g, rerender);
   return h("section", { class: "card friends-group" },
@@ -305,7 +344,9 @@ function groupCard(g, rerender) {
           ui.invite.set(g.id, r.code);
         }) }, "Inviter"),
         leaveButton(g, rerender))),
+    g.about?.description ? h("p", { class: "friends-desc" }, g.about.description) : null,
     h("p", { class: "muted small" }, g.fetchedAt ? `Vérifié ${formatAgo(g.fetchedAt)}` : "Pas encore vérifié"),
+    aboutSection(g, rerender),
     g.error ? h("p", { class: "error-text small" }, g.error) : null,
     messageLine(g.id),
     inviteBox(g, rerender),

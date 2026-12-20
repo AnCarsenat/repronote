@@ -41,12 +41,20 @@ repronote is an alternative Pronote frontend: a local Node server that logs in t
 | `npm run dist:linux` / `dist:win` / `dist:mac` / `dist:server` / `dist:android` | packages (`dist:mac` needs a Mac; Android needs the SDK + NDK; CI builds both) |
 | `node scripts/screenshots.mjs http://localhost:4180 docs/screenshots` | README/site screenshots (demo data only) |
 
-There is no unit test suite. Testing means:
+Tests (`npm test`, all run by `npm run gauntlet` and CI):
+- `test/*.test.ts` (`node:test`): unit tests, « Amis » end to end (`friends.test.ts`: three servers and a test relay that can go offline), and every page in a browser (`ui.test.ts`: errors, overflow, contrast);
+- `npm run screens [ref]`: every page compared with another branch, as pictures (CI does it for pull requests).
+
+Also:
 - the type check;
 - driving the UI with Playwright (`playwright-core` is a dependency; launch `/usr/bin/chromium`) against the demo server;
 - for Android, the CI emulator job (`android-smoke`: installs the APK and logs in to Pronote's public demo).
 
 Write throwaway test scripts in a scratch folder, not in the repo.
+
+## The contribution loop
+
+Follow [CONTRIBUTING.md](CONTRIBUTING.md): change with its test → `npm run gauntlet` until it passes → « look again » review pass → back to the start for anything found. Done only when a full gauntlet run passes **and** the review pass after it finds nothing. The details below are what the gauntlet and the review check.
 
 ## Checks before saying "done"
 

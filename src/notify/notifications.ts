@@ -9,7 +9,13 @@ import { homeworkKey } from "../store/sync.ts";
  * - the web UI, which keeps a short list and can show browser notifications.
  */
 
-export type EventKind = "grade" | "homework" | "news" | "canceled";
+export type EventKind = "grade" | "homework" | "news" | "canceled" | "message";
+
+/**
+ * Kept on this device: never sent to webhooks. « Amis » messages are end-to-end
+ * encrypted; forwarding them to Discord or elsewhere would undo that.
+ */
+const DEVICE_ONLY: EventKind[] = ["message"];
 
 export type NotifyEvent = {
   id: string;
@@ -33,10 +39,11 @@ export const KIND_LABELS: Record<EventKind, string> = {
   homework: "Nouveau devoir",
   news: "Nouvelle information",
   canceled: "Cours annulé",
+  message: "Nouveau message",
 };
 
 export const DEFAULT_SETTINGS: NotificationSettings = {
-  kinds: { grade: true, homework: true, news: true, canceled: true },
+  kinds: { grade: true, homework: true, news: true, canceled: true, message: true },
   system: true,
   webhooks: [],
 };
@@ -184,9 +191,11 @@ export async function dispatch(store: Store, events: NotifyEvent[], { force = fa
       }
     }
   }
+  const outside = wanted.filter((e) => !DEVICE_ONLY.includes(e.kind));
   await Promise.all(settings.webhooks.map(async (w) => {
+    if (!outside.length) return;
     try {
-      await sendWebhook(w, wanted);
+      await sendWebhook(w, outside);
     } catch (err) {
       errors.push(`${w.name || new URL(w.url).hostname} : ${err instanceof Error ? err.message : err}`);
     }
@@ -199,12 +208,12 @@ function summarize(events: NotifyEvent[]): string {
   const counts = new Map<EventKind, number>();
   for (const e of events) counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
   const words: Record<EventKind, [string, string]> = {
-    grade: ["note", "notes"], homework: ["devoir", "devoirs"], news: ["information", "informations"], canceled: ["cours annulé", "cours annulés"],
+    grade: ["note", "notes"], homework: ["devoir", "devoirs"], news: ["information", "informations"], canceled: ["cours annulé", "cours annulés"], message: ["message", "messages"],
   };
   return [...counts].map(([k, n]) => `${n} ${words[k][n > 1 ? 1 : 0]}`).join(", ");
 }
 
-const COLORS: Record<EventKind, number> = { grade: 0x2a78d6, homework: 0x1baf7a, news: 0x8e44ad, canceled: 0xd0453a };
+const COLORS: Record<EventKind, number> = { grade: 0x2a78d6, homework: 0x1baf7a, news: 0x8e44ad, canceled: 0xd0453a, message: 0x5b5bd6 };
 
 async function sendWebhook(w: Webhook, events: NotifyEvent[]): Promise<void> {
   // Discord takes at most 10 embeds per message.

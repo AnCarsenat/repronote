@@ -26,6 +26,8 @@ import { checkForUpdates, installUpdate, lastUpdateInfo, scheduleUpdateChecks, s
 import { serverInstaller } from "./core/server-update.ts";
 import { CHANNEL, PLATFORM, VERSION } from "./core/version.ts";
 import * as friends from "./friends/friends.ts";
+import { personalNotes, setPersonalNote } from "./store/personal-notes.ts";
+import { buildCalendar, calendarSettings, tokenMatches, updateCalendar } from "./core/calendar.ts";
 
 const PORT = Number(process.env.PORT ?? 4173);
 // Localhost only by default: the data is personal. HOST=0.0.0.0 exposes it on your network.
@@ -44,6 +46,9 @@ const API_INDEX = {
     { method: "PUT", path: "/api/layout", body: "{ widgets: [{ id, type, col, size?, settings? }] }", description: "Home screen layout." },
     { method: "PUT", path: "/api/notifications", body: "{ kinds: { grade, homework, news, canceled }, system: boolean, webhooks: [{ url, format: 'discord'|'json', name? }] }", description: "What to notify, and where (webhooks)." },
     { method: "POST", path: "/api/notifications/test", description: "Send a test notification to every channel." },
+    { method: "GET", path: "/api/calendar.ics?k=…", description: "Timetable, tests (and homework if chosen) as iCalendar, for calendar apps on this computer. The secret k is in /api/state.calendar; without it: 404." },
+    { method: "PUT", path: "/api/calendar", body: "{ homework?: boolean, newToken?: true }", description: "Calendar: include every homework, or make a new secret link (the old one stops working)." },
+    { method: "PUT", path: "/api/personal-notes", body: "{ key: 'hw:…' | 'cl:…', text, label }", description: "A personal note on a homework item or a lesson (empty text deletes it). All notes are in /api/state under personalNotes." },
     { method: "PUT", path: "/api/subject-settings", body: "{ [subject]: { coef, mode: 'normal'|'bonus'|'excluded' } }", description: "Subject coefficients for the computed average." },
     { method: "GET", path: "/api/file?id=&n=&u=", description: "A Pronote attachment (cached locally)." },
     { method: "GET", path: "/api/doc/casier?id=&n=", description: "A document from the casier (cached locally)." },
@@ -61,7 +66,7 @@ const API_INDEX = {
     { method: "POST", path: "/api/friends/groups", body: "{ name, kind: \"friends\" | \"class\" }", description: "« Amis »: create a group (you are its creator). /api/state.friends lists groups, members and what they share (never the keys)." },
     { method: "POST", path: "/api/friends/join", body: "{ code }", description: "Join a group with its invite code (RNGRP1:…)." },
     { method: "POST", path: "/api/friends/groups/:id/invite", description: "The group's invite code: whoever has it can join and read the group. POST so no other site can fetch it." },
-    { method: "PUT", path: "/api/friends/groups/:id", body: "{ name?, share?: { timetable, homework, tests, grades } }", description: "Rename the group (for you) or change what you share with it (posted right away)." },
+    { method: "PUT", path: "/api/friends/groups/:id", body: "{ name?, share?: { timetable, homework, tests, grades }, about?: { description, readme } }", description: "Rename the group (for you), change what you share with it (posted right away), or (creator) its description and Markdown README." },
     { method: "DELETE", path: "/api/friends/groups/:id", description: "Leave the group: your shared data is replaced by an empty message on the relays. For the group's creator, this deletes the group for everyone." },
     { method: "POST", path: "/api/friends/groups/:id/remove", body: "{ member }", description: "Creator only: remove a member (the group gets a new key; they see nothing new)." },
     { method: "PUT", path: "/api/friends/groups/:id/chat", body: "{ on: boolean }", description: "« Discussion »: the creator opens or closes it for the group; a member joins or leaves it (leaving erases their messages)." },
@@ -350,6 +355,8 @@ const state = () => ({
   pending: store.pending().length,
   layout: store.getSetting("layout"),
   subjectSettings: store.getSetting("subjectSettings"),
+  personalNotes: personalNotes(store),
+  calendar: calendarSettings(store),
   notifications: notify.getSettings(store),
   systemNotifications: notify.hasSystemNotifier(),
   events: notify.recentEvents(store).slice(0, 20),
@@ -492,7 +499,7 @@ async function handleFriends(req: IncomingMessage, res: ServerResponse, path: st
     }
     if (group && !group[2] && req.method === "PUT") {
       const body = await readJson(req);
-      await friends.updateGroup(group[1], { name: body?.name, share: body?.share });
+      await friends.updateGroup(group[1], { name: body?.name, share: body?.share, about: body?.about });
       return json(res, { ok: true });
     }
     if (group && !group[2] && req.method === "DELETE") {
@@ -569,6 +576,25 @@ const server = createServer(async (req, res) => {
     if (url.pathname === "/api/notifications/test" && req.method === "POST") {
       const errors = await notify.dispatch(store, [notify.testEvent()], { force: true });
       return json(res, { ok: errors.length === 0, errors, system: notify.hasSystemNotifier() });
+    }
+    // Read by calendar apps: no cookie, no Origin, just the secret in the address.
+    if (url.pathname === "/api/calendar.ics" && req.method === "GET") {
+      if (!tokenMatches(store, q("k"))) return json(res, { error: "Not found" }, 404);
+      res.writeHead(200, {
+        "Content-Type": "text/calendar; charset=utf-8",
+        "Cache-Control": "no-store",
+        ...(q("download") ? { "Content-Disposition": 'attachment; filename="emploi-du-temps.ics"' } : {}),
+      });
+      return res.end(buildCalendar(store));
+    }
+    if (url.pathname === "/api/calendar" && req.method === "PUT") {
+      const body = await readJson(req);
+      return json(res, updateCalendar(store, { homework: body?.homework, newToken: body?.newToken }));
+    }
+    if (url.pathname === "/api/personal-notes" && req.method === "PUT") {
+      const body = await readJson(req);
+      const error = setPersonalNote(store, body?.key, body?.text, body?.label);
+      return error ? json(res, { error }, 400) : json(res, { ok: true });
     }
     if (url.pathname === "/api/subject-settings" && req.method === "PUT") {
       const value = await readJson(req);
@@ -695,6 +721,7 @@ const server = createServer(async (req, res) => {
         pronoteURL,
         layout: store.getSetting("layout"),
         subjectSettings: store.getSetting("subjectSettings"),
+        personalNotes: personalNotes(store),
         notifications: notify.getSettings(store),
         recentEvents: notify.recentEvents(store),
         plugins: store.getSetting("plugins") ?? {},

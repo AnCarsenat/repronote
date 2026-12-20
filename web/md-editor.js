@@ -270,3 +270,31 @@ export function createEditor(text, onChange, { id, placeholder = "Écrivez ici�
   el.getValue = () => value;
   return el;
 }
+
+/**
+ * Read-only Markdown (a group's README, written by someone else): the same look
+ * as the editor at rest, built from escaped text (markdownHTML), and links that
+ * really open, in a new tab, https and mail only.
+ */
+export function markdownView(text, { className = "" } = {}) {
+  const el = document.createElement("div");
+  el.className = `md-editor md-view ${className}`;
+  el.innerHTML = markdownHTML(text);
+  for (const span of el.querySelectorAll(".md-link")) {
+    const href = span.dataset.href;
+    if (!href || !/^(https:|mailto:)/i.test(href)) {
+      span.className = ""; // refused (javascript:, http:…): plain text, not something that looks clickable
+      continue;
+    }
+    const a = document.createElement("a");
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.className = "md-link";
+    a.append(...span.childNodes);
+    span.replaceWith(a);
+  }
+  // Checkboxes are just shown here: nothing to tick in someone else's text.
+  for (const box of el.querySelectorAll("[data-box]")) box.removeAttribute("data-box");
+  return el;
+}

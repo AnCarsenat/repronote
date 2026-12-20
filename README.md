@@ -16,11 +16,13 @@
 ## Ce que ça fait
 
 - **Tout sur un seul écran d'accueil** : prochain cours, cours du jour avec les pauses, devoirs, dernières notes, évaluations, une page web de votre choix… Vous choisissez les widgets et leur place.
-- **Emploi du temps lisible**, avec les heures de trou, les cours annulés et les évaluations. Touchez un cours pour voir la salle et le professeur.
+- **Emploi du temps lisible**, avec les heures de trou, les cours annulés et les évaluations. Touchez un cours pour voir la salle et le professeur. **📅 Mon agenda** : vos cours et évaluations dans votre agenda (abonnement toujours à jour sur l'ordinateur, fichier .ics pour le téléphone).
+- **Recherche** (🔎 ou la touche « / ») dans tous vos devoirs, informations, cours, contenus, notes et documents.
+- **Notes perso** sur un devoir ou un cours (« apporter la calculatrice »), gardées sur votre appareil et retrouvées par la recherche.
 - **Devoirs à cocher**, dans une liste qui défile jusqu'à la fin de l'année, et un graphique de la charge de travail.
-- **Vraie moyenne générale** : coefficients des matières, bonus, préréglages bac et brevet.
+- **Vraie moyenne générale** : coefficients des matières, bonus, préréglages bac et brevet. **Objectifs** par matière : « il faut 14,5/20 à la prochaine note ».
 - **Plugins** : les **calculateurs** (bac, brevet, « où gagner des points »), l'**emploi du temps partagé** (échangez vos emplois du temps avec vos amis : qui est en cours, quand vous êtes libres ensemble, export PDF / HTML / agenda), et des plugins et widgets de la communauté installés depuis GitHub, chacun dans un bac à sable.
-- **Amis et classe** : créez un groupe d'amis ou de classe avec un code d'invitation, et partagez votre emploi du temps, vos devoirs, vos évaluations ou vos notes (vous choisissez, groupe par groupe). Tout se met à jour seul, **chiffré de bout en bout**, sans compte ni serveur à nous (voir plus bas). Le créateur peut aussi y ouvrir une **discussion** (texte seulement, effacée après 30 jours).
+- **Amis et classe** : créez un groupe d'amis ou de classe avec un code d'invitation, et partagez votre emploi du temps, vos devoirs, vos évaluations ou vos notes (vous choisissez, groupe par groupe). Tout se met à jour seul, **chiffré de bout en bout**, sans compte ni serveur à nous (voir plus bas). Le créateur peut aussi y ouvrir une **discussion** (texte seulement, effacée après 30 jours, notifiée sur l'appareil) et lui donner une description et une page de présentation.
 - **Extensions officielles**, à installer si vous en avez besoin : par exemple le **menu de la cantine** ([repronote-canthoche](https://github.com/AnCarsenat/repronote-canthoche), pour canthoche.fr et les autres sites Cant'Hoche).
 - **Widget Note** sur l'accueil, en Markdown simple mis en forme pendant la frappe.
 - **Statistiques** : évolution de la moyenne, matière par matière.
@@ -220,10 +222,13 @@ Le serveur local expose une API JSON. `GET /api` en donne la liste.
 | GET | `/api/export` | Toutes les données en un fichier JSON |
 | GET | `/api/documents.zip` | Tous les documents (bulletins, casier, pièces jointes) en un ZIP |
 | PUT | `/api/plugins/:id` | Données d'un plugin (3 Mo max) |
+| PUT | `/api/personal-notes` | `{ "key": "hw:…" \| "cl:…", "text", "label" }` : une note perso sur un devoir ou un cours (texte vide : supprimée) ; toutes dans `/api/state.personalNotes` |
+| GET | `/api/calendar.ics?k=…` | L'emploi du temps et les évaluations (et les devoirs si choisi) en iCalendar, pour les agendas ; `k` (secret) est dans `/api/state.calendar` |
+| PUT | `/api/calendar` | `{ "homework"?: true, "newToken"?: true }` : ajouter tous les devoirs, ou un nouveau lien secret (l'ancien ne marche plus) |
 | POST | `/api/friends/groups` | « Amis » : crée un groupe — `{ "name", "kind": "friends" \| "class" }` ; `/api/state.friends` liste les groupes, membres et ce qu'ils partagent (jamais les clés) |
 | POST | `/api/friends/join` | Rejoint un groupe — `{ "code": "RNGRP1:…" }` |
 | POST | `/api/friends/groups/:id/invite` | Le code d'invitation du groupe (quiconque l'a peut lire le groupe) |
-| PUT | `/api/friends/groups/:id` | `{ "name"?, "share"?: { "timetable", "homework", "tests", "grades" } }` : ce que vous partagez avec ce groupe (envoyé tout de suite) |
+| PUT | `/api/friends/groups/:id` | `{ "name"?, "share"?: { "timetable", "homework", "tests", "grades" }, "about"?: { "description", "readme" } }` : ce que vous partagez avec ce groupe (envoyé tout de suite) ; pour son créateur, sa description et sa page de présentation (Markdown) |
 | DELETE | `/api/friends/groups/:id` | Quitte le groupe (vos données partagées y sont effacées) ; pour son créateur, supprime le groupe pour tout le monde |
 | POST | `/api/friends/groups/:id/remove` | Créateur seulement : retire un membre — `{ "member" }` (le groupe change de clé) |
 | PUT | `/api/friends/groups/:id/chat` | `{ "on": true \| false }` : le créateur ouvre ou ferme la discussion, un membre y entre ou la quitte (ses messages sont effacés) |

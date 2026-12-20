@@ -39,6 +39,48 @@ jobs:
       - name: Server starts on Node 18
         run: node scripts/node18-check.mjs run
 
+  # Unit tests, « Amis » end to end (three servers, a test relay), and every page
+  # at two widths in two themes (errors, overflow, unreadable text). npm test.
+  test:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+
+  # Pull requests: every page of the PR against its base, as pictures. Informs the
+  # review (what really changes on screen); never fails the build.
+  screens:
+    if: github.event_name == 'pull_request'
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Compare with the base branch
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+        run: |
+          node test/screens.ts "origin/${{ github.base_ref }}" --out screens | tee screens.txt
+          { echo '### Screens compared with ${{ github.base_ref }}'; echo '```'; cat screens.txt; echo '```'; echo 'Pictures: the « screens » artifact of this run.'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screens
+          path: screens/
+
   server:
     needs: check
     runs-on: ubuntu-latest
@@ -215,7 +257,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [server, desktop, android]
+    needs: [test, server, desktop, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -241,7 +283,7 @@ jobs:
   # Push to dev: replace the rolling dev pre-release (tag "dev-build" moved to this commit).
   release-dev:
     if: github.ref == 'refs/heads/dev'
-    needs: [server, desktop, android]
+    needs: [test, server, desktop, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write

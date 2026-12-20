@@ -78,6 +78,10 @@ h3::first-letter, .day::first-letter { text-transform: uppercase; }
 }
 .identity p { margin: 2px 0 0; }
 .status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sync-btn .sync-icon { display: none; }
+.sync-btn.spinning .sync-icon { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+:root[data-motion="reduce"] .sync-btn.spinning .sync-icon { animation: none; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); flex: none; }
 .dot.bad { background: var(--bad); }
 
@@ -262,6 +266,14 @@ select {
   .week-day:not(.today) .class.past { display: none; }
   .grid { grid-template-columns: 1fr; }
   .status .muted { display: none; }
+  /* Name, Actualiser, 🔎 and ⚙ on one line on a phone: tighter gaps and buttons. */
+  .topbar { column-gap: 8px; }
+  .status { gap: 2px; flex-wrap: nowrap; }
+  .status .dot { margin-right: 4px; }
+  .status .icon-btn { width: 28px; }
+  .sync-btn .sync-label { display: none; }
+  .sync-btn .sync-icon { display: inline-block; font-size: 1.05rem; line-height: 1; }
+  .sync-btn { padding: 4px 9px; }
   .nav a { text-align: center; padding: 8px 8px; font-size: 0.9rem; }
 }
 
@@ -1253,6 +1265,43 @@ button.seg:focus-visible, a.seg:focus-visible { outline: 2px solid var(--accent)
 .sh-groups .button { margin-top: 10px; }
 .sh-bycode > summary { cursor: pointer; font-weight: 600; }
 .sh-bycode > .grid { margin-top: 12px; }
+.friends-desc { margin: 6px 0 2px; }
+.friends-about { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.friends-about > summary { cursor: pointer; font-weight: 600; }
+.friends-about .md-view { margin: 6px 0 0; cursor: auto; }
+.friends-about-edit { display: block; margin: 4px 0; }
+.friends-about-form { display: grid; gap: 10px; margin: 10px 0; padding: 12px; border: 1px dashed var(--border); border-radius: 10px; }
+.friends-about-form .field { display: grid; gap: 4px; }
+.friends-about-form input { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
+.friends-readme-editor { min-height: 8em; margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+/* Personal notes (components.js noteBox) */
+.pnote { margin-top: 4px; }
+.pnote-text { display: block; width: 100%; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; padding: 4px 8px; border: 0; border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; background: var(--accent-soft); color: var(--text); font: inherit; font-size: 0.85rem; cursor: pointer; }
+.pnote-add { opacity: 0.75; }
+/* In a homework item, « ＋ Note perso » sits in the top corner: no extra line per item (phones show it all the time). */
+.hw { position: relative; }
+.hw .pnote:has(> .pnote-add) { position: absolute; top: 2px; right: 0; margin: 0; }
+.hw:has(.pnote-add) .hw-head { padding-right: 92px; }
+/* Mouse: shown on hover or keyboard focus. Touch screens can't hover: always shown. */
+@media (hover: hover) { .hw:not(:hover):not(:focus-within) .pnote-add { opacity: 0; } }
+.pnote-input { display: block; width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--accent); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: 0.85rem; resize: vertical; }
+/* Recherche (views/search.js) */
+.search-box { margin-bottom: 12px; }
+.search-box input { width: 100%; box-sizing: border-box; padding: 10px 14px; font: inherit; font-size: 1.05rem; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); }
+.search-kind h2 { display: flex; align-items: baseline; gap: 6px; }
+.search-hit { display: grid; gap: 2px; width: 100%; padding: 6px 4px; text-align: left; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; text-decoration: none; cursor: pointer; }
+.search-hit:hover { background: var(--bg); }
+mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.cal { display: grid; gap: 10px; }
+.cal p { margin: 0; }
+.cal-part { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.cal-part h3 { margin: 0; font-size: 1rem; }
+/* Grade goals (views/grades.js) */
+.goal { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0; }
+.goal-input { display: inline-flex; align-items: center; gap: 6px; }
+.goal-input input { width: 4.2em; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+.goal-coef { font-size: 0.82rem; }
+.goal-result { flex-basis: 100%; margin: 0; }
 /* Discussion (views/friends-chat.js) */
 .chat-list { display: flex; flex-direction: column; gap: 8px; height: min(52vh, 440px); overflow-y: auto; overscroll-behavior: contain; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
 .chat-day { align-self: center; margin: 6px 0 0; }

@@ -1,5 +1,6 @@
-import { openClassDetails } from "../components.js";
+import { openClassDetails, personalNote, lessonNoteKey } from "../components.js";
 import { downloadFile, store } from "../state.js";
+import { openCalendar } from "../calendar.js";
 import { weekPdf, rgb } from "../pdf.js";
 import { h, patternIndex, classList, classTitle, startOfWeek, addDays, sameDay, formatShortDay, formatTime, inDuration, emptyState, subjectColor, DAY } from "../lib.js";
 
@@ -75,7 +76,7 @@ function classBlock({ c, lane, lanes }, dayStartMin, now) {
     onclick: () => openClassDetails(c),
     onkeydown: (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), openClassDetails(c)),
   },
-    h("div", { class: "tt-title" }, classTitle(c), short && where ? h("span", { class: "tt-room" }, ` · ${where}`) : null),
+    h("div", { class: "tt-title" }, personalNote(lessonNoteKey(c)) ? h("span", { title: "Note perso", "aria-label": "Note perso" }, "📝 ") : null, classTitle(c), short && where ? h("span", { class: "tt-room" }, ` · ${where}`) : null),
     short
       ? null
       : h("div", { class: "tt-meta" }, where ? h("strong", { class: "tt-room" }, where) : null, ` ${formatTime(c.startDate)}–${formatTime(c.endDate)}`),
@@ -231,6 +232,7 @@ export default {
     };
     nav.append(
       h("button", { type: "button", class: "secondary small-btn tt-pdf", title: "Cette semaine en PDF (A4 paysage)", onclick: exportPdf }, "PDF"),
+      h("button", { type: "button", class: "secondary small-btn", title: "Vos cours dans votre agenda (Google, téléphone, Thunderbird…)", onclick: openCalendar }, "📅 Mon agenda"),
       spanControl,
     );
     return [

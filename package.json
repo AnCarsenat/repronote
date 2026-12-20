@@ -30,7 +30,11 @@
     "dist:mac": "node scripts/build.mjs && electron-builder --mac --publish never",
     "dist:server": "node scripts/build.mjs && node scripts/package-server.mjs",
     "dist:android": "node scripts/build.mjs && cd android && ./gradlew assembleRelease",
-    "mcp": "node src/mcp/stdio.ts"
+    "mcp": "node src/mcp/stdio.ts",
+    "test": "node --test --test-concurrency=1 \"test/*.test.ts\"",
+    "test:unit": "node --test test/nostr.test.ts test/chat.test.ts test/payload.test.ts",
+    "screens": "node test/screens.ts",
+    "gauntlet": "node scripts/gauntlet.mjs"
   },
   "dependencies": {
     "@blockshub/pawnote-lts": "^1.6.4",

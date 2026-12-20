@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
 import type { Store } from "../store/store.ts";
-import { KEEP_MS, addHidden, cleanPost, cleanText, hideKey, newChat, recent, tooFast, type Chat, type ChatPost } from "./chat.ts";
+import { KEEP_MS, addHidden, cleanAbout, cleanPost, cleanText, hideKey, newChat, recent, tooFast, type About, type Chat, type ChatPost } from "./chat.ts";
 import { APP_KIND, MAX_CONTENT, groupTag, newGroupKey, newSecretKey, open, pairKey, publicKeyOf, publish, query, seal, signEvent, watch, type NostrEvent } from "./nostr.ts";
 import { buildShared, cleanShared, shrink, type Share, type Shared } from "./payload.ts";
+import { dispatch, type NotifyEvent } from "../notify/notifications.ts";
 
 /**
  * « Amis »: groups of friends or of a whole class who share their timetable,
@@ -51,6 +52,8 @@ type Group = {
   chatOpen?: number;
   /** Set once I joined the discussion. */
   chat?: Chat;
+  /** The creator's description and README (Markdown). */
+  about?: About;
   fetchedAt?: number;
   error?: string;
 };
@@ -58,7 +61,7 @@ type Group = {
 type PendingLeave = { key: string; relays: string[]; at: number; closed?: true; chat?: true };
 type Data = { name: string; relays: string[]; groups: Group[]; leaving?: PendingLeave[] };
 /** chat (creator only): the group has a discussion, opened then. left: my data is gone; closed (creator only, with left): the group is deleted for everyone. */
-type Payload = { v: 1; name: string; shared?: Shared; left?: true; closed?: true; chat?: number };
+type Payload = { v: 1; name: string; shared?: Shared; left?: true; closed?: true; chat?: number; about?: { d: string; r: string } };
 
 /** Nothing new can happen in it: I was removed, or the creator deleted it. */
 const ended = (g: Group) => Boolean(g.removedMe || g.closed);
@@ -210,7 +213,7 @@ async function takeMyDataOff(d: Data, g: Group, key = g.key): Promise<void> {
 // ---- Publishing my snapshot ----
 
 function myPayload(d: Data, g: Group): Payload {
-  const full: Payload = { v: 1, name: myName(d), shared: buildShared(store, g.share), ...(g.admin === me() && g.chatOpen ? { chat: g.chatOpen } : {}) };
+  const full: Payload = { v: 1, name: myName(d), shared: buildShared(store, g.share), ...(g.admin === me() && g.chatOpen ? { chat: g.chatOpen } : {}), ...(g.admin === me() && g.about ? { about: { d: g.about.description, r: g.about.readme } } : {}) };
   if (seal(g.key, full).length <= MAX_CONTENT) return full;
   return { ...full, shared: shrink(full.shared!) };
 }
@@ -259,17 +262,45 @@ export const publishAll = (force = false) =>
 
 // ---- Reading the others ----
 
-/** A member's messages. Only from people known in the group, and never an older list over a newer one. */
-function readChat(g: Group, e: NostrEvent): void {
-  if (!g.chat || e.pubkey === me() || g.blocked.includes(e.pubkey) || !g.members[e.pubkey]) return;
-  if (!e.tags.some((t) => t[0] === "d" && t[1] === groupTag(g.key, "chat"))) return;
+/**
+ * A member's messages. Only from people known in the group, and never an older
+ * list over a newer one. Returns the messages that are new to me (for notifications).
+ */
+function readChat(g: Group, e: NostrEvent): { from: string; text: string }[] {
+  if (!g.chat || e.pubkey === me() || g.blocked.includes(e.pubkey) || !g.members[e.pubkey]) return [];
+  if (!e.tags.some((t) => t[0] === "d" && t[1] === groupTag(g.key, "chat"))) return [];
   const at = e.created_at * 1000;
-  if ((g.chat.others[e.pubkey]?.at ?? 0) >= at) return;
+  const before = g.chat.others[e.pubkey];
+  if ((before?.at ?? 0) >= at) return [];
   const raw = open<ChatPost>(g.key, e.content);
-  if (raw?.v !== 1) return;
+  if (raw?.v !== 1) return [];
   const { msgs, hide } = cleanPost(raw, at);
   g.chat.others[e.pubkey] = { at, msgs };
   if (e.pubkey === g.admin) g.chat.hide = hide;
+  // New: later than the last one I was told about from them (kept apart from
+  // their list, which starts over when the group changes key), and after I joined.
+  const heard = (g.chat.heard ??= {});
+  const since = Math.max(g.chat.joinedAt, heard[e.pubkey] ?? 0, ...(before?.msgs ?? []).map((m) => m.t));
+  heard[e.pubkey] = Math.max(since, ...msgs.map((m) => m.t));
+  if (g.chat.muted.includes(e.pubkey)) return [];
+  return msgs.filter((m) => m.t > since && !g.chat!.hide.includes(hideKey(e.pubkey, m.i))).map((m) => ({ from: e.pubkey, text: m.x }));
+}
+
+// A discussion looked at in the last LOOKED_MS is on screen: no notification for it.
+const LOOKED_MS = 45_000;
+const lookedAt = new Map<string, number>();
+
+/** New messages become notifications on this device (never webhooks: see notifications.ts). */
+function notifyMessages(g: Group, fresh: { from: string; text: string }[]): void {
+  if (!fresh.length || Date.now() - (lookedAt.get(g.id) ?? 0) < LOOKED_MS) return;
+  const events: NotifyEvent[] = fresh.map((m, i) => ({
+    id: `message:${g.id}:${Date.now()}:${i}`,
+    kind: "message",
+    title: `${g.members[m.from]?.name ?? "Quelqu'un"} dans « ${g.name} »`,
+    body: m.text.slice(0, 200),
+    at: Date.now(),
+  }));
+  void dispatch(store, events);
 }
 
 async function fetchGroup(d: Data, g: Group): Promise<void> {
@@ -332,6 +363,7 @@ async function fetchGroup(d: Data, g: Group): Promise<void> {
     if (!g.members[e.pubkey] && Object.keys(g.members).length >= MAX_MEMBERS) continue;
     g.members[e.pubkey] = { name: String(p.name ?? "").slice(0, 40) || "Sans nom", at, shared: cleanShared(p.shared) };
     if (e.pubkey === g.admin) {
+      g.about = cleanAbout(p.about);
       const opened = Number.isSafeInteger(p.chat) && p.chat! > 0 ? p.chat : undefined;
       const same = opened === g.chatOpen;
       g.chatOpen = opened;
@@ -342,7 +374,7 @@ async function fetchGroup(d: Data, g: Group): Promise<void> {
       }
     }
   }
-  for (const e of events) readChat(g, e);
+  notifyMessages(g, events.flatMap((e) => readChat(g, e)));
   g.fetchedAt = Date.now();
 }
 
@@ -384,6 +416,7 @@ export function view() {
       fetchedAt: g.fetchedAt ?? null,
       publishedAt: g.published?.at ?? null,
       error: g.error ?? null,
+      about: g.about ?? null,
       chat: { open: Boolean(g.chatOpen), joined: Boolean(g.chat), unread: unread(g), muted: g.chat?.muted ?? [] },
       members: Object.entries(g.members).map(([id, m]) => ({ id, name: m.name, at: m.at, shared: m.shared, creator: id === g.admin })),
     })),
@@ -496,14 +529,16 @@ export const joinGroup = (code: unknown) =>
     return { id: g.id, name: g.name };
   });
 
-export const updateGroup = (id: string, change: { name?: unknown; share?: unknown }) =>
+export const updateGroup = (id: string, change: { name?: unknown; share?: unknown; about?: unknown }) =>
   serial(async () => {
     const { d, g } = withGroup(id);
+    if (change.about !== undefined && g.admin !== me()) throw new FriendsError("Seul le créateur du groupe peut modifier sa présentation.", 403);
     if (change.name !== undefined) g.name = cleanName(change.name, g.name);
     if (change.share !== undefined) g.share = cleanShare(change.share, g.share);
+    if (change.about !== undefined) g.about = cleanAbout(change.about);
     save(d);
-    // Unticking something must take it off the relays now, not at the next sync.
-    if (change.share !== undefined) {
+    // Unticking something must take it off the relays now, not at the next sync; a new presentation goes out too.
+    if (change.share !== undefined || change.about !== undefined) {
       try {
         await publishGroup(d, g);
         g.error = undefined;
@@ -705,6 +740,7 @@ function stopWatching(id: string): void {
 export function lookAtChat(id: string): void {
   const { d, g } = withChat(id);
   store.setSetting("friendsRead", { ...readTimes(), [id]: Date.now() });
+  lookedAt.set(id, Date.now());
   const before = watching.get(id);
   if (before && before.key !== g.key) stopWatching(id); // new key: other tag to listen to
   const kept = (watching.get(id)?.links ?? []).filter(({ link }) => link.alive());
@@ -712,7 +748,7 @@ export function lookAtChat(id: string): void {
   const receive = (e: NostrEvent) =>
     void serial(async () => {
       const { d, g } = withGroup(id);
-      readChat(g, e);
+      notifyMessages(g, readChat(g, e));
       save(d);
     }).catch(() => {});
   const filter = { kinds: [APP_KIND], "#d": [groupTag(g.key, "chat")] };
@@ -720,6 +756,32 @@ export function lookAtChat(id: string): void {
   const timer = setTimeout(() => stopWatching(id), WATCH_MS);
   timer.unref?.();
   watching.set(id, { key: g.key, links, timer });
+}
+
+/**
+ * Joined discussions are checked every minute (just their messages, one small
+ * request per relay): the full check every 5 minutes is too slow for a chat.
+ */
+const CHAT_EVERY_MS = 60_000;
+async function checkChats(): Promise<void> {
+  // The network part runs outside the queue: slow relays (8 s each) must not
+  // keep the user's actions waiting. Only applying what came back is queued.
+  const groups = data().groups.filter((g) => g.chat && !ended(g) && !watching.has(g.id)); // on screen: already live
+  const found: { id: string; key: string; events: NostrEvent[] }[] = [];
+  for (const g of groups) {
+    try {
+      found.push({ id: g.id, key: g.key, events: await collect(relaysFor(data(), g), [groupTag(g.key, "chat")]) });
+    } catch {} // offline: next minute
+  }
+  if (!found.length) return;
+  await serial(async () => {
+    const d = data();
+    for (const f of found) {
+      const g = d.groups.find((x) => x.id === f.id);
+      if (g?.chat && g.key === f.key) notifyMessages(g, f.events.flatMap((e) => readChat(g, e))); // key changed meanwhile: stale
+    }
+    save(d);
+  });
 }
 
 // ---- Background ----
@@ -733,6 +795,10 @@ export function startFriends(s: Store): void {
   const busy = () => data().groups.length || data().leaving?.length;
   const fetchIfAny = () => busy() && fetchAll().catch(() => {});
   setTimeout(fetchIfAny, 15_000).unref?.();
-  timers.push(setInterval(fetchIfAny, FETCH_EVERY_MS), setInterval(() => busy() && publishAll().catch(() => {}), PUBLISH_CHECK_MS));
+  timers.push(
+    setInterval(fetchIfAny, FETCH_EVERY_MS),
+    setInterval(() => busy() && publishAll().catch(() => {}), PUBLISH_CHECK_MS),
+    setInterval(() => void checkChats().catch(() => {}), CHAT_EVERY_MS),
+  );
   for (const t of timers) t.unref?.();
 }
