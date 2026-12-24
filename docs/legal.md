@@ -3,6 +3,10 @@
 Read on 2026-12-16 by an AI agent, from the sources below. **Not legal advice**:
 it lists what was found, what was designed around it, and what is still open.
 
+## Cryptology declaration (ANSSI)
+
+repronote's encryption was declared to ANSSI (décret 2007-663, art. 3): **file no. 36294530**, attestation dated 22 December 2026 ([docs/anssi-attestation-36294530.pdf](anssi-attestation-36294530.pdf)). It covers supply, transfer, import and export. It stays valid for later versions **only while the cryptographic features stay the same** (AES-256-GCM, ECDH and Schnorr on secp256k1, HMAC-SHA256, SHA-256, TLS, as described in the declaration). Any change to them (new algorithm, new use of encryption) needs a new declaration first. It doesn't exempt from other export-control procedures (dual-use goods).
+
 ## What shaped the design
 
 | Rule | Consequence here |

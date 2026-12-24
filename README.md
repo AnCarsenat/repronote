@@ -266,6 +266,7 @@ Outils : `get_today`, `get_timetable`, `get_homework`, `set_homework_done`, `get
 
 ## Amis et classe : comment ça marche
 
+- Le chiffrement de repronote est déclaré à l'ANSSI : dossier n° 36294530 ([attestation](docs/anssi-attestation-36294530.pdf)).
 - Un groupe, c'est une **clé secrète** créée sur votre appareil. Le **code d'invitation** la contient : quiconque a le code peut lire le groupe, envoyez-le en message privé.
 - Chacun envoie ce qu'il a choisi de partager avec ce groupe, **chiffré avec la clé** (AES-256-GCM), à des **relais Nostr** : des serveurs publics qui transmettent des messages courts, sans compte. Ils voient un contenu illisible, l'heure, une clé anonyme créée pour repronote et, comme tout site, votre adresse IP — jamais vos données ni votre nom. Les relais se changent dans la page Amis ; chaque groupe garde aussi ceux de son code d'invitation, pour que ses membres se retrouvent toujours.
 - repronote envoie après chaque synchronisation (seulement si quelque chose a changé) et regarde les nouveautés toutes les 5 minutes : les autres reçoivent vos mises à jour même quand votre repronote est fermé.
